@@ -1,7 +1,7 @@
 ---
 name: linear-worklog
 description: "Use whenever work touches a Linear issue, project, or initiative — including a Linear URL or <TEAM>-### identifier, a branch or commit naming Linear work, or a repository/PR whose work is tracked in Linear. Keeps the board true as work happens: comments on pushed commit ranges, PR opens and merges, releases, and publishes; moves status at verified milestones; files follow-ups for gaps; and reconciles merged work that was never closed. Use even when the user does not explicitly ask for a Linear update."
-version: 1.5.2
+version: 1.6.0
 author: linear-workflow contributors
 license: MIT
 compatibility: "Requires git, Python 3.10+, GitHub CLI (gh), npm, and the Linear MCP tools. The evidence script is read-only; all Linear writes go through the MCP."
@@ -42,16 +42,19 @@ A merged PR with an open card is a board defect. A Done card whose own done-when
 
 ## Delegation
 
-When implementation is delegated to subagents, the parent agent owns every Linear write. Subagents must not write to Linear — no comments, issues, status changes, project updates, or follow-up cards. They do not need to read it either; the parent hands off the card identifier, done-when, current status, and the user's rulings.
+When implementation is delegated to subagents, each subagent writes its own Linear record for its assigned card: the event comment, the status move its evidence supports, and links. It writes before ending the turn in which the event happened, then reports what it wrote and any gap it found. The parent agent verifies every write before the turn ends.
 
-Why: the board is a single record with one writer. Parallel subagents writing directly race, duplicate comments, move statuses without the full context, and can publish internal detail on a public card. The parent holds the whole task, the cross-repo evidence, and the user's decisions.
+Why: the subagent holds the evidence at the moment it exists, so the comment carries the exact SHAs, run URLs, and error strings instead of a relayed summary. Parallel writers are safe when the cards are disjoint and every write is read back: the board stays a single record because no claim stands unverified, not because only one process may write. Follow-ups cross card and project scope, so the subagent reports the gap and the parent coordinates the card.
 
 Handoff requirements:
 
-- Give each subagent its card identifier, branch name, done-when, and the exact report format.
-- State explicitly: do not call Linear tools; do not move statuses; do not file cards.
-- Require the report to carry branch, base, head SHA, commits, files changed, verification commands and results, evidence (txids, run URLs, error strings), and open items.
-- On report, the parent writes the event comment, moves the status the evidence supports, and files follow-ups. A subagent's summary is not a worklog record.
+- Give each subagent its card identifier, branch name, done-when, current status, and the user's rulings that constrain the work.
+- Assign disjoint cards. A subagent writes only its assigned card — comments, links, and the status move its evidence supports. It does not file follow-up cards, comment on, or move any other card; it reports the gap to the parent.
+- Tell it to run the idempotency check first, write the event comment before its turn ends, and move only a status that exists and that its evidence supports.
+- Hand over the write mechanics from `references/linear-write-mechanics.md`, and state the public-safety rule for any `Public roadmap` card in scope.
+- Require the report to carry branch, base, head SHA, commits, files changed, verification commands and results, evidence (txids, run URLs, error strings), open items, any gap that needs a follow-up card with the evidence for it, and every Linear write made — comment ID or URL, status before → after, links added.
+
+On report, the parent reads back every write: `list_comments` for the comment, `get_issue` for status and attachments, `get_project` after a project update. Check the comment against the evidence, the status against the Status Rules, the content against public safety, and the card for duplicates. Check that nothing landed outside the assigned card — no follow-up card, no comment on another card. Correct or reconcile whatever does not hold in the same pass, and file any follow-up card the reported gap requires. A subagent's summary is not evidence that its write is accurate; the read-back is. The parent remains accountable for the board.
 
 ## Concurrent Sessions and Other Writers
 
@@ -201,9 +204,9 @@ One comment per externally visible event, not per file edit or WIP commit.
 1. **Pushed commit range / PR opened** — one comment with the branch, base, head SHA, PR URL, what changed, the verification commands and results, and what remains open.
 2. **PR merged** — one comment with the PR number, merge/squash commit SHA, the final default-branch SHA, and the tag or release that contains it, if any. Close the issue in the same pass if its done-when is satisfied.
 3. **Release / tag / npm publish / deploy** — one comment with the tag and commit, the workflow run URL and conclusion, the assets or package version, and what was verified on the published artifact, not just the build.
-4. **Gap or out-of-scope work** — one comment plus a follow-up card in its owning project (see Follow-Up Cards), unless the user has said not to create cards.
+4. **Gap or out-of-scope work** — one comment plus a follow-up card in its owning project (see Follow-Up Cards), unless the user has said not to create cards. A gap a subagent reports is filed by the parent, not the subagent.
 5. **Project milestone** — a project status update via `save_status_update`, not a comment on every issue.
-6. **Subagent report** — the parent turns the report into one event comment and the status move it supports; a subagent never writes to Linear.
+6. **Subagent report** — the subagent's own comment and status move are the record; the parent verifies them by read-back against the report and the evidence, and files any follow-up card the reported gap requires.
 
 Write the comment before ending the turn in which the event happened. Do not defer it to a future session, and do not rely on a GitHub integration to create the record: a PR that is not auto-linked is still work that happened.
 
@@ -390,7 +393,10 @@ A card carrying a public-facing label may be rendered publicly. Keep comments fa
 - A comment claims a test count or a green run that was never re-run — quote the run URL or the test output.
 - A description is rewritten to stay current — append a comment instead. The one exception is an explicit user ruling that the description is wrong.
 - A GitHub integration did not auto-link the PR — add the link or comment yourself. The work still happened.
-- A subagent wrote its own Linear comment — the board now has two writers; reconcile it, and restate the no-Linear rule in every handoff.
+- A subagent wrote a comment the parent never verified — the board now holds an unverified claim; read back every subagent write in the same pass and correct or reconcile it.
+- Two subagents commented on or moved the same card — assign disjoint cards before fan-out; the parent owns every write that crosses assignments.
+- A subagent filed a follow-up card — follow-ups cross card and project scope; the parent owns them. Reconcile the card, and restate the rule in every handoff.
+- A subagent moved a status its evidence did not support — verify the status against the Status Rules on read-back, not against the subagent's summary.
 - A follow-up was filed in the current project because it was convenient — the project now looks responsible for engineering debt it does not depend on. Move it to the owning project and cross-link.
 - A follow-up carries `blocks` while the discovering project can complete without it — downgrade to `relatedTo`.
 - A card moved to another team kept its old identifier in comments — fix the links, not the history.
@@ -412,7 +418,9 @@ A card carrying a public-facing label may be rendered publicly. Keep comments fa
 - [ ] Board reads batched: `list_issues` fields first; `get_issue` only where relations matter
 - [ ] Done-when representation chosen: checklist or subissues, not both
 - [ ] If subissues: mapping comment present, and the parent closes only after every child is Done or waived
-- [ ] Delegated work reported to the parent; subagents made no Linear writes
+- [ ] Disjoint cards assigned before parallel subagents start writing
+- [ ] Subagent writes read back and checked against the evidence and the Status Rules
+- [ ] Follow-up cards and cross-card writes stayed with the parent
 - [ ] `scripts/collect-evidence.py` run, or the manual recipes followed
 - [ ] Event comment written with links and evidence
 - [ ] Status moved only to what the evidence supports
