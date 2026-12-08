@@ -1,7 +1,7 @@
 ---
 name: linear-worklog
 description: "Use whenever work touches a Linear issue, project, or initiative — including a Linear URL or <TEAM>-### identifier, a branch or commit naming Linear work, or a repository/PR whose work is tracked in Linear. Keeps the board true as work happens: comments on pushed commit ranges, PR opens and merges, releases, and publishes; moves status at verified milestones; files follow-ups for gaps; and reconciles merged work that was never closed. Use even when the user does not explicitly ask for a Linear update."
-version: 1.6.0
+version: 1.7.0
 author: linear-workflow contributors
 license: MIT
 compatibility: "Requires git, Python 3.10+, GitHub CLI (gh), npm, and the Linear MCP tools. The evidence script is read-only; all Linear writes go through the MCP."
@@ -202,7 +202,7 @@ Before `Done`, walk the card's outputs, not only its done-when. If the card prod
 One comment per externally visible event, not per file edit or WIP commit.
 
 1. **Pushed commit range / PR opened** — one comment with the branch, base, head SHA, PR URL, what changed, the verification commands and results, and what remains open.
-2. **PR merged** — one comment with the PR number, merge/squash commit SHA, the final default-branch SHA, and the tag or release that contains it, if any. Close the issue in the same pass if its done-when is satisfied.
+2. **PR merged** — one comment with the PR number, merge/squash commit SHA, the final default-branch SHA, and the tag or release that contains it, if any. Close the issue in the same pass if its done-when is satisfied, and delete the branch locally and on the remote (see Branch and Worktree Cleanup).
 3. **Release / tag / npm publish / deploy** — one comment with the tag and commit, the workflow run URL and conclusion, the assets or package version, and what was verified on the published artifact, not just the build.
 4. **Gap or out-of-scope work** — one comment plus a follow-up card in its owning project (see Follow-Up Cards), unless the user has said not to create cards. A gap a subagent reports is filed by the parent, not the subagent.
 5. **Project milestone** — a project status update via `save_status_update`, not a comment on every issue.
@@ -224,6 +224,50 @@ This is a comment, not a status change. It makes the card the source of the hand
 
 A handoff prompt carries: repo SHAs and worktree state, the board's open set with each card's gate, the merges and releases since the last handoff with their SHAs, the rules that bind the next session, the do-not-redo list, and one ordered next action per batch. Every claim in it is read in the session that writes it.
 
+## Branch and Worktree Cleanup
+
+A branch or worktree that outlives its card is a board defect with a git shape: it reports work in flight that is not. Cleanup happens in the pass that makes the claim true, not in a follow-up card.
+
+### Same pass as the event
+
+The pass that merges — or supersedes — a PR's work deletes its branch in the same pass: locally with `git branch -d <branch>`, and on the remote with `git push origin --delete <branch>`. Use `-D` only after the content check below passes. Say in the card comment that both happened.
+
+Do not file a cleanup card, and do not leave the branch for a later sweep. The next session has no evidence for why it exists.
+
+### Verify before deleting
+
+For a normal merge, `git merge-base --is-ancestor <branch> origin/main` exits 0 when the branch is contained.
+
+For a squash merge — the fleet's convention — the branch is never an ancestor. Verify the branch's own content landed instead:
+
+```bash
+git diff origin/main...<branch>
+```
+
+The three-dot range shows the branch's unique changes. Confirm each is on the default branch, or that a ruling superseded it. If a hunk is missing and no ruling accounts for it, stop: the deletion is a ruling.
+
+Check the PR's state on the forge, not in memory: `gh pr view <number> --json state,mergedAt,headRefOid`. A closed PR is not a merged PR. Deleting a head branch closes an open PR, so know which of the two you intend and record which one happened.
+
+### Superseded work
+
+When a card's approach is replaced — a version pin, a design, a strategy — the stale PR closes through head-branch deletion only after the successor PR carries the work. Comment the supersession on the old card: what was verified, what replaced it, and which sibling legs of the card remain open. Do not close the card itself unless its done-when is met or the user rules it.
+
+### Worktrees
+
+Run `git worktree list` at every reconciliation sweep (see Reconcile at the Wave Boundary). A worktree is legitimate while its card is `In Progress` or `In Review`. Remove it with `git worktree remove <path>` in the pass that closes or supersedes the card, before deleting its branch: a branch checked out in a worktree cannot be deleted.
+
+A parked worktree that is still needed gets a resume block (see Parked Work and Handoffs) that names its path. A worktree with no card behind it is a board defect: find its card or surface it to the user. Do not remove it to tidy the directory.
+
+### Deletion is a ruling
+
+Deleting unlanded work is a ruling, not a chore. Never delete a branch or worktree whose unique content is unverified and unaccounted for, and never treat "superseded" as your own judgment: name the card and the comment that carries the ruling.
+
+Default branches are never deleted.
+
+### Detect, not only clean
+
+A sweep cleans and also detects. Check `git branch -vv` for branches whose upstream is gone, list worktrees and flag any under the cache directory, and check open PRs whose head branch no longer exists (`gh pr list --state open --json number,headRefName`, then `git ls-remote --heads origin <branch>`). Record the findings in the project update the sweep already writes: what was removed, what was left, and what needs a card.
+
 ## Reconcile at the Wave Boundary
 
 An event comment keeps one card true. It does not keep the project true. Run a reconciliation sweep at every wave boundary: when the last known PR merges, before a handoff prompt, before ending a turn with no work in flight, and whenever the user asks "what is left" or "is Linear up to date". Do not write "the board is current" from memory.
@@ -233,8 +277,9 @@ The sweep, in order:
 1. Re-read every open card in the project, not just the ones touched this session.
 2. Re-read every card touched this session, including Done ones, and check its outputs: decisions, questions, follow-ups, and document promises. An open decision with no card is a gap.
 3. Search the repositories for claims the work invalidated: version pins, "not adopted", "TODO", tool names, and README promises. A stale claim is a card or a fix, not a note.
-4. List cards in adjacent projects whose titles contain the work's nouns (package, tool, version, surface) and check whether this session's work closed them.
-5. Record the sweep on the project as a status update or a comment: what was checked, what was already true, what was filed, and what was left.
+4. Run `git branch -vv` and `git worktree list` in every repository the project touches. Delete the branches and worktrees whose merge or supersession already justifies it (see Branch and Worktree Cleanup); flag gone-upstream branches, worktrees with no card behind them, and open PRs whose head branch is gone.
+5. List cards in adjacent projects whose titles contain the work's nouns (package, tool, version, surface) and check whether this session's work closed them.
+6. Record the sweep on the project as a status update or a comment: what was checked, what was already true, what was filed, what branch and worktree cleanup removed or flagged, and what was left.
 
 The sweep is not a status report. It is the pass that makes the report true.
 
@@ -346,6 +391,7 @@ A card carrying a public-facing label may be rendered publicly. Keep comments fa
 
 - PR #<n> squash-merged as [`<sha>`](<commit url>); `<default branch>` is now `<sha>`.
 - Contained in `<tag>` (<release url>).
+- Branch `<branch>` deleted locally and on `origin`.
 - Open on this card: <...>
 ```
 
@@ -410,6 +456,9 @@ A card carrying a public-facing label may be rendered publicly. Keep comments fa
 - A card said `Todo` while an agent was working in a worktree: move it to `In Progress` at dispatch or worktree creation.
 - A publication label was applied to projects but not to their initiative, and the page stayed empty: the gate is two-level, and the two labels are different namespaces.
 - A label write dropped unrelated labels because it sent only the new one: read the current set and write the union.
+- A squash-merged branch looks unmerged because it is not an ancestor — verify the branch's unique changes with `git diff origin/main...<branch>`, not ancestry.
+- An open PR was closed as a side effect of deleting its head branch — deleting the branch closes the PR; decide which you intend, and record which one happened.
+- A worktree held an unlanded re-pin that a newer version superseded — the work was real, but the ruling replaced it; comment the supersession on the card, remove the worktree, then delete the branch.
 
 ## Quick Checklist
 
@@ -434,6 +483,10 @@ A card carrying a public-facing label may be rendered publicly. Keep comments fa
 - [ ] Other sessions' comments verified, not trusted
 - [ ] Every merge in a bulk notice verified against the forge
 - [ ] Wave-boundary sweep run before "the board is current" or a handoff
+- [ ] Merged or superseded branch deleted locally and on the remote in the same pass, and the card comment says so
+- [ ] Deletion verified: ancestry for a merge, three-dot content for a squash, PR state from the forge
+- [ ] `git worktree list` run; each worktree matched to a card, and removed before its branch
+- [ ] Sweep recorded gone-upstream branches, cache worktrees, and open PRs with deleted heads
 - [ ] Parked work has a resume block on its card
 - [ ] Closed cards' decisions and questions have owners
 - [ ] Decision packages used for unmeetable done-whens
