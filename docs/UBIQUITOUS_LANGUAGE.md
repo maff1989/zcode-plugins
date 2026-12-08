@@ -1,0 +1,26 @@
+# Ubiquitous language
+
+Add a term only when the instructions, the tests, and the conversation agree on it. A term without
+a shared meaning is a bug.
+
+| Term | Meaning | Notes |
+| --- | --- | --- |
+| Card | The Linear issue that owns one unit of work. | Its done-when is the only legitimate source of `Done`. |
+| Board truth | The property that every green card is backed by evidence on the remote. | A green card is a claim; the remote is the evidence. |
+| Event | An externally visible change: push, PR open or merge, release, publish, deploy. | One comment per event, not per file edit. |
+| Event comment | The card comment that records an event: branch or PR or tag, what changed, what was verified, what remains open. | Written before the turn that produced the event ends. |
+| Done-when | The observation that closes a card. | An action is not a done-when; an observation is. |
+| Status move | A change of card state supported by evidence. | Only names the team actually has. |
+| Follow-up card | A new card for work outside the current card's scope or for a gap no card owns. | Classified and placed in its owning project, not by convenience. |
+| Wave boundary | The point where the last known PR merges, before a handoff, or before a turn ends with no work in flight. | Triggers a reconciliation sweep. |
+| Reconciliation sweep | The pass that re-reads open cards, touched cards, repository claims, branches, and worktrees, then records what it found. | The sweep is not a status report; it makes the report true. |
+| Parked work | Work that is not an event yet: an unpushed branch, a held PR, a release waiting on a publisher, or a decision waiting on the user. | Gets a resume block on the card. |
+| Resume block | The comment carrying branch, head SHA, worktree path, what is verified, the next observation, the blocker, and the date. | Makes the card the source of the handoff. |
+| Supersession | Replacing a card's approach (a version pin, a design, a strategy) with work that a successor PR carries. | Closes the stale PR by head-branch deletion only after the successor carries the work. |
+| Head branch | The branch a PR merges from. | Deleting it closes an open PR; know which outcome you intend. |
+| Worktree | A second checkout of the repository. | Legitimate while its card is `In Progress` or `In Review`; remove it before its branch. |
+| Evidence | The remote fact that proves a claim: commit, PR, run URL, release asset, published package. | A local branch or a green build is not evidence of a published artifact. |
+| Ruling | An explicit user decision recorded on a card. | Required to delete unlanded work or close a card whose done-when is unmet. |
+| Decision package | The comment format used to ask for a ruling on an unmeetable done-when: current text, why it cannot be met, proposed replacement, recommendation, one question. | Not an open-ended question. |
+| Publication label | The Linear label that makes an object public. | Applied at both initiative and project levels; a label write replaces the whole set. |
+| Public-safe | Free of secrets, tokens, internal hostnames, and personal data. | The standard for any publicly rendered card. |

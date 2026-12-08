@@ -1,0 +1,9 @@
+# Test configuration only. The plugin ships no Python package; `make verify`
+# runs pytest through uv, which reads this file for its options and dev group.
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
