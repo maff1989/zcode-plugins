@@ -18,14 +18,18 @@ A ZCode plugin marketplace for Linear workflows.
 
 ## Layout
 
-```text
-marketplace.json          # marketplace catalog
-linear-workflow/          # the plugin
-  .zcode-plugin/plugin.json
-  .mcp.json               # Linear HTTP MCP server with OAuth
-  commands/               # linear-review, linear-capture, linear-qa
-  skills/                 # linear-worklog, qa
-```
+| Path | Purpose |
+| --- | --- |
+| `marketplace.json` | Marketplace catalog |
+| `linear-workflow/` | The plugin |
+| `linear-workflow/.zcode-plugin/plugin.json` | Plugin manifest |
+| `linear-workflow/.mcp.json` | Linear HTTP MCP server with OAuth |
+| `linear-workflow/commands/` | `linear-review`, `linear-capture`, `linear-qa` |
+| `linear-workflow/skills/` | `linear-worklog`, `qa` |
+| `tests/` | Tests for the evidence collector |
+| `docs/` | Context map, glossary, and per-context contracts |
+| `Makefile` | The `verify` entry point |
+| `REPO.md` | Generated structural assessment |
 
 ## Commands
 

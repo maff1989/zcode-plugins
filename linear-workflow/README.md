@@ -79,5 +79,9 @@ the one-time authorization.
 
 ## Updating
 
-Edit the source, bump `version` in `.zcode-plugin/plugin.json` and `marketplace.json`, then refresh
-the marketplace and update the installed plugin in **Settings → Plugins**.
+Edit the source, bump the bundled skill's `version` in `skills/linear-worklog/SKILL.md`, and bump
+the plugin `version` in `.zcode-plugin/plugin.json` and `marketplace.json` (the two must match).
+Commit on a feature branch, open a PR, and squash-merge it. Tag the merge `vX.Y.Z` with the
+message `linear-workflow vX.Y.Z`. There is no changelog file; the release commit body is the
+changelog entry. Then refresh the marketplace and update the installed plugin in
+**Settings → Plugins**.
