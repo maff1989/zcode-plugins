@@ -89,3 +89,15 @@ test('invalid drift.json still counts as config mode with defaults', () => {
   assert.equal(loaded.armed, true);
   assert.deepEqual(loaded.config.allowed_paths, []); // defaults survive
 });
+
+test('empty or non-string verify and fast normalize to null', () => {
+  const dir = tmpRepo();
+  fs.mkdirSync(path.join(dir, '.zcode'));
+  fs.writeFileSync(
+    path.join(dir, '.zcode', 'drift.json'),
+    JSON.stringify({ verify: '   ', fast: 42 })
+  );
+  const loaded = cfg.load(dir, { git });
+  assert.equal(loaded.config.verify, null);
+  assert.equal(loaded.config.fast, null);
+});

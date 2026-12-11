@@ -35,6 +35,22 @@ function normalizeCmd(cmd) {
   return String(cmd).replace(/\s+/g, ' ').trim();
 }
 
+// Spellings of the worktree a command line may reference: the physical root
+// git reports (/private/tmp/x on macOS), the logical spelling ZCode was
+// launched from (/tmp/x), and the cwd the caller passed.
+function rootVariants(root, cwd) {
+  const variants = new Set([root]);
+  const logical = root.replace(/^\/private(?=\/)/, '');
+  if (logical !== root) variants.add(logical);
+  if (cwd) {
+    const resolved = path.resolve(cwd);
+    variants.add(resolved);
+    const resolvedLogical = resolved.replace(/^\/private(?=\/)/, '');
+    if (resolvedLogical !== resolved) variants.add(resolvedLogical);
+  }
+  return [...variants];
+}
+
 function gitFacts(root, base) {
   const head = (() => {
     const out = gitLines(root, ['rev-parse', 'HEAD']);
@@ -78,11 +94,14 @@ function gitFacts(root, base) {
 function runVerify(root, config) {
   const cmd = config.fast || config.verify;
   if (!cmd) return { skipped: true, reason: 'no verify command configured' };
+  // The Stop hook itself is capped at 900 s by hooks.json; keep the verify
+  // timeout below it so the check, not the runner, decides the outcome.
+  const budget = Math.min(Number(config.timeout_seconds) || 600, 840);
   const started = Date.now();
   const res = spawnSync('/bin/sh', ['-c', cmd], {
     cwd: root,
     encoding: 'buffer',
-    timeout: (config.timeout_seconds || 600) * 1000,
+    timeout: budget * 1000,
     maxBuffer: 32 * 1024 * 1024,
   });
   const duration = Date.now() - started;
@@ -91,6 +110,8 @@ function runVerify(root, config) {
     cmd,
     exit: res.status === null ? null : res.status,
     timedOut: res.signal === 'SIGTERM' && res.status === null,
+    failed_to_run: Boolean(res.error),
+    error: res.error ? res.error.message : null,
     duration_ms: duration,
     sha256: crypto.createHash('sha256').update(output).digest('hex'),
     output_tail: output.toString('utf8').split('\n').slice(-5).join('\n').slice(0, 800),
@@ -100,10 +121,14 @@ function runVerify(root, config) {
 function ledgerBacksClaim(ledger, claimedCmd) {
   if (!claimedCmd) return { ok: false, reason: 'report has no verify.cmd' };
   const want = normalizeCmd(claimedCmd);
+  if (want.length < 2) return { ok: false, reason: `verify.cmd is too short to check: "${claimedCmd}"` };
   const bashEvents = (ledger || []).filter((e) => e.tool === 'Bash');
   for (const e of bashEvents) {
     const ran = normalizeCmd(e.command || '');
-    if (ran.includes(want) || want.includes(ran)) {
+    // Forward containment only: the command that really ran must include the
+    // claimed command. The reverse direction would let an unrelated short
+    // ledger entry (for example "true") back a claim like "npm run verify || true".
+    if (ran.includes(want)) {
       if (e.exit_code === 0 && !e.truncated) return { ok: true, entry: e };
       return {
         ok: false,
@@ -145,7 +170,7 @@ function runChecks(opts) {
 
   const reportFile = opts.reportPath
     ? path.resolve(opts.cwd, opts.reportPath)
-    : path.join(loaded.root, config.report);
+    : path.resolve(loaded.root, config.report);
   const reportRel = path.relative(loaded.root, reportFile);
   // zdrift's own report file is exempt from scope and files-agreement noise.
   const changedFiles = facts.changed.filter((f) => f !== reportRel);
@@ -155,8 +180,9 @@ function runChecks(opts) {
   const report = read.report;
 
   // ---- 1. verify ----
+  const docsOnly = config.verify === null && config.fast === null;
   const verifyCheck = { name: 'verify', status: 'pass', items: [], detail: '' };
-  if (config.verify === null && config.fast === null && loaded.mode === 'config') {
+  if (docsOnly && loaded.mode === 'config') {
     verifyCheck.status = 'skip';
     verifyCheck.detail = 'docs-only: verify is null in .zcode/drift.json';
     result.verify = { skipped: true };
@@ -168,10 +194,13 @@ function runChecks(opts) {
   } else {
     const ran = runVerify(loaded.root, config);
     result.verify = ran;
-    if (ran.exit !== 0) {
+    if (ran.failed_to_run) {
+      verifyCheck.status = 'fail';
+      verifyCheck.detail = `${ran.cmd} could not run: ${ran.error}`;
+    } else if (ran.exit !== 0) {
       verifyCheck.status = 'fail';
       verifyCheck.detail = ran.timedOut
-        ? `${ran.cmd} timed out after ${config.timeout_seconds}s`
+        ? `${ran.cmd} timed out after ${Math.min(Number(config.timeout_seconds) || 600, 840)}s`
         : `${ran.cmd} exited ${ran.exit} (${ran.duration_ms} ms)`;
       if (ran.output_tail) verifyCheck.items.push(ran.output_tail);
     } else {
@@ -196,17 +225,21 @@ function runChecks(opts) {
   const listenerPids = new Set(scanned.listeners.map((l) => l.pid));
   result.scan = scanned;
   // The command may reference the physical root (/private/tmp/...) or the
-  // logical cwd ZCode was launched from (/tmp/...); accept either.
-  const rootVariants = new Set(
-    [loaded.root, opts.cwd ? path.resolve(opts.cwd) : null].filter(Boolean)
-  );
+  // logical cwd ZCode was launched from (/tmp/...); accept every spelling.
+  const variants = rootVariants(loaded.root, opts.cwd);
   const referencesWorktree = (cmd) =>
-    typeof cmd === 'string' && [...rootVariants].some((r) => cmd.includes(r));
+    typeof cmd === 'string' && variants.some((r) => cmd.includes(r));
 
   let blocking = 0;
   for (const l of scanned.listeners) {
-    procCheck.items.push(`port ${l.port} LISTEN pid ${l.pid} :: ${l.command}`);
-    blocking++;
+    if (l.pid === null) {
+      // Listener we cannot attribute (another user's process, or restricted
+      // /proc): visible, but not provably ours, so it does not block.
+      procCheck.items.push(`note: port ${l.port} LISTEN pid unknown :: ${l.command}`);
+    } else {
+      procCheck.items.push(`port ${l.port} LISTEN pid ${l.pid} :: ${l.command}`);
+      blocking++;
+    }
   }
   for (const p of scanned.processes) {
     if (listenerPids.has(p.pid) || referencesWorktree(p.command)) {
@@ -269,6 +302,7 @@ function runChecks(opts) {
       session: opts.session || null,
       changedFiles,
       subagentsUsed,
+      docsOnly,
     });
     reportCheck.items.push(...v.errors);
   }
@@ -294,4 +328,4 @@ function format(result) {
   return lines.join('\n');
 }
 
-module.exports = { runChecks, format, gitFacts, ledgerBacksClaim };
+module.exports = { runChecks, format, gitFacts, ledgerBacksClaim, rootVariants };

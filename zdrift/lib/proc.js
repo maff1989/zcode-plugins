@@ -15,10 +15,11 @@ const { execFileSync } = require('node:child_process');
 
 const LSOF = '/usr/sbin/lsof';
 
-// Commands that are never drift artifacts: ZCode tooling and this scan's own
+// Commands that are never drift artifacts: ZCode tooling (including wrapper
+// shells whose command line embeds a zcode invocation) and this scan's own
 // helpers. Matched against the full command line.
 const PROTECTED_COMMAND_RE =
-  /(^|\/)zcode(-cli)?(\s|$)|ZCode\.app|(^|\/)lsof(\s|$)|(^|\/)ps(\s|$)|(^|\/)ss -ltnp/;
+  /(^|[\/\s])zcode(-cli)?(\s|$)|ZCode\.app|(^|[\/\s])lsof(\s|$)|(^|[\/\s])ps(\s|$)|(^|[\/\s])ss -ltnp/;
 
 function isProtectedCommand(command) {
   return typeof command === 'string' && PROTECTED_COMMAND_RE.test(command);
@@ -160,7 +161,12 @@ function scanCwdLinux(worktree, opts = {}) {
     try {
       const cwd = fs.realpathSync(`/proc/${pidStr}/cwd`);
       if (cwd === worktree || cwd.startsWith(worktree + path.sep)) {
-        const cmd = fs.readFileSync(`/proc/${pidStr}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ');
+        let cmd = '(unknown)';
+        try {
+          cmd = fs.readFileSync(`/proc/${pidStr}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ');
+        } catch {
+          // cmdline unreadable (permissions); keep the entry with unknown command
+        }
         out.push({ pid: Number(pidStr), cwd, command: cmd });
       }
     } catch {
@@ -178,7 +184,18 @@ function scanListeners(ports, opts = {}) {
   let found = [];
   try {
     if (platform === 'linux') {
-      found = parseSsListeners(exec('/usr/sbin/ss', ['-ltnp'], opts));
+      // Path varies across distros (usrmerge); try the usual spellings.
+      const candidates = ['/usr/sbin/ss', '/usr/bin/ss', '/bin/ss', 'ss'];
+      let out = null;
+      for (const ss of candidates) {
+        try {
+          out = exec(ss, ['-ltnp'], opts);
+          break;
+        } catch {
+          // try the next path
+        }
+      }
+      found = out === null ? [] : parseSsListeners(out);
     } else {
       found = parseLsofListeners(exec(LSOF, ['-nP', '-iTCP', '-sTCP:LISTEN']));
     }
@@ -220,8 +237,10 @@ function scan(opts = {}) {
     .map((e) => ({ pid: e.pid, cwd: e.cwd, command: e.command || (info.get(e.pid) || {}).command || '(unknown)' }))
     .filter((e) => !isProtectedCommand(e.command));
 
+  // Listeners without a visible pid stay in the report (the port is
+  // configured, so the listener matters) but can never be kill candidates.
   const listeners = scanListeners(opts.ports, opts)
-    .filter((l) => (l.pid === null || !guarded.has(l.pid)) && alive(l.pid))
+    .filter((l) => l.pid === null || (!guarded.has(l.pid) && alive(l.pid)))
     .filter((l) => !isProtectedCommand(l.command));
 
   return { processes, listeners };

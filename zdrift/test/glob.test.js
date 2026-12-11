@@ -31,6 +31,13 @@ test('anchored patterns stay at the root', () => {
   assert.equal(matchPattern('.github/workflows/**', 'docs/ci.yml'), false);
 });
 
+test('trailing slash matches everything inside the directory', () => {
+  assert.equal(matchPattern('docs/', 'docs/a.md'), true);
+  assert.equal(matchPattern('docs/', 'docs/sub/b.md'), true);
+  assert.equal(matchPattern('docs/', 'other/a.md'), false);
+  assert.equal(matchPattern('docs/', 'docs'), true);
+});
+
 test('question mark matches one character', () => {
   assert.equal(matchPattern('file?.txt', 'file1.txt'), true);
   assert.equal(matchPattern('file?.txt', 'file12.txt'), false);

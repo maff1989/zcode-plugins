@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
-const { runChecks, gitFacts, ledgerBacksClaim } = require('../lib/check');
+const { runChecks, gitFacts, ledgerBacksClaim, rootVariants } = require('../lib/check');
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -252,4 +252,90 @@ test('ledgerBacksClaim matches substrings and requires exit 0', () => {
   assert.equal(ledgerBacksClaim(truncated, 'npm run verify').ok, false);
   assert.equal(ledgerBacksClaim([], 'npm run verify').ok, false);
   assert.equal(ledgerBacksClaim(ledger, '').ok, false);
+});
+
+test('a short unrelated ledger entry cannot back a claimed command', () => {
+  // Reverse containment would let "true" back "npm run verify || true".
+  const ledger = [{ tool: 'Bash', command: 'true', exit_code: 0, truncated: false }];
+  assert.equal(ledgerBacksClaim(ledger, 'npm run verify || true').ok, false);
+  assert.equal(ledgerBacksClaim(ledger, 'x').ok, false); // too short to check
+});
+
+test('rootVariants covers physical, logical, and cwd spellings', () => {
+  const variants = rootVariants('/private/tmp/repo', '/tmp/repo');
+  assert.ok(variants.includes('/private/tmp/repo'));
+  assert.ok(variants.includes('/tmp/repo'));
+  // A command citing either spelling references the worktree.
+  for (const v of variants) {
+    assert.ok(`/bin/zsh -c cd ${v} && make`.includes(v));
+  }
+  const plain = rootVariants('/Users/x/repo', null);
+  assert.deepEqual(plain, ['/Users/x/repo']);
+});
+
+test('listener with an unknown pid is a note, not a block', () => {
+  const dir = tmpRepo();
+  writeDrift(dir, { verify: 'true', base: 'main', ports: [43100] });
+  const scan = () => ({
+    processes: [],
+    listeners: [{ pid: null, port: 43100, command: '(unknown)' }],
+  });
+  const result = runChecks({ cwd: dir, scan });
+  const procCheck = result.checks.find((c) => c.name === 'proc');
+  assert.equal(procCheck.status, 'pass');
+  assert.ok(procCheck.items.some((i) => i.startsWith('note: port 43100 LISTEN pid unknown')));
+});
+
+test('repository with no commits runs the checks without a head', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zdrift-empty-'));
+  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['config', 'user.email', 't@t']);
+  git(dir, ['config', 'user.name', 't']);
+  fs.mkdirSync(path.join(dir, '.zcode'));
+  fs.writeFileSync(path.join(dir, '.zcode', 'drift.json'), JSON.stringify({ verify: 'true', allowed_paths: [], ports: [] }));
+  fs.writeFileSync(
+    path.join(dir, 'drift-report.json'),
+    JSON.stringify({
+      session: 'sess_t',
+      head: null,
+      base: null,
+      verify: { cmd: 'true', exit: 0 },
+      files: ['.zcode/drift.json'],
+      processes: [],
+      open_items: [],
+    })
+  );
+  const result = runChecks({
+    cwd: dir,
+    session: 'sess_t',
+    ledger: [{ tool: 'Bash', command: 'true', exit_code: 0, truncated: false }],
+    scan: noStrays,
+  });
+  assert.equal(result.head, null);
+  const report = result.checks.find((c) => c.name === 'report');
+  assert.equal(report.status, 'pass', JSON.stringify(report.items));
+  assert.equal(result.status, 'clean', JSON.stringify(result.checks));
+});
+
+test('docs-only repo passes with verify null in the report', () => {
+  const dir = tmpRepo();
+  fs.rmSync(path.join(dir, 'package.json'));
+  writeDrift(dir, { verify: null, base: 'main', allowed_paths: [], ports: [] });
+  const head = git(dir, ['rev-parse', 'HEAD']).trim();
+  fs.writeFileSync(
+    path.join(dir, 'drift-report.json'),
+    JSON.stringify({
+      session: 'sess_t',
+      head,
+      base: 'main',
+      verify: null,
+      files: ['package.json', '.zcode/drift.json'],
+      processes: [],
+      open_items: [],
+    })
+  );
+  const result = runChecks({ cwd: dir, session: 'sess_t', ledger: [], scan: noStrays });
+  assert.equal(result.checks.find((c) => c.name === 'verify').status, 'skip');
+  assert.equal(result.checks.find((c) => c.name === 'report').status, 'pass', JSON.stringify(result.checks.find((c) => c.name === 'report')));
+  assert.equal(result.status, 'clean', JSON.stringify(result.checks));
 });

@@ -15,7 +15,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|Edit|Write|Agent",
+        "matcher": "Bash|Edit|Write|ApplyPatch|Agent|Task",
         "hooks": [
           {
             "type": "process",

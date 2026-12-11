@@ -132,19 +132,24 @@ unparseable drift.json still counts as config mode with default values.
 
 ### Verify
 
-Run `fast ?? verify` with `/bin/sh -c`, timeout `timeout_seconds` (default
-600). Record exit, duration, sha256 of combined output, tail. Additionally,
-when the report claims a verify pass, the claimed command must match a ledger
-Bash event (normalized substring match both ways) with exit code 0 and
-untruncated output. The hook's own run catches real failures; the ledger
-cross-check catches fabricated claims.
+Run `fast ?? verify` with `/bin/sh -c`, timeout `min(timeout_seconds, 840)`
+(default 600; the clamp keeps the check inside the Stop hook's 900 s window).
+Record exit, duration, sha256 of combined output, tail. Additionally,
+when the report claims a verify pass, the claimed command must appear inside
+a ledger Bash event (forward containment only: the command that ran includes
+the claimed command, so a short unrelated entry like `true` cannot back
+`npm run verify || true`) with exit code 0 and untruncated output. The hook's
+own run catches real failures; the ledger cross-check catches fabricated
+claims.
 
 ### Processes
 
 darwin: cwd scan via `lsof -a -u <uid> -d cwd -Fn`, listeners via
 `lsof -nP -iTCP -sTCP:LISTEN`. linux: `/proc/<pid>/cwd` readlinks, listeners
-via `ss -ltnp`. Commands come from `ps -o pid=,ppid=,command=` (darwin) or
-`/proc/<pid>/cmdline` (linux).
+via `ss -ltnp` (trying `/usr/sbin/ss`, `/usr/bin/ss`, `/bin/ss`, then `PATH`).
+Commands come from `ps -o pid=,ppid=,command=` (darwin) or
+`/proc/<pid>/cmdline` (linux). A configured-port listener whose pid cannot be
+read is kept as a note and is never a kill candidate.
 
 Guarded, never reported or killed: pid 1, self, the hook's ancestors, its
 direct children, plus anything whose command matches ZCode tooling
@@ -172,8 +177,16 @@ config is a real change).
 
 Required: `session`, `head`, `base`, `verify{cmd,exit}`, `files`,
 `processes`, `open_items`; `subagents` when the ledger contains an Agent
-event. `head` must equal HEAD or be a prefix of at least 7 characters;
-`verify.exit` must be 0; `files` must match the diff in both directions.
+event. `head` must equal HEAD or be a prefix of at least 7 characters; in a
+repository with no commits, `head` must be null instead. `verify.exit` must
+be 0, except in docs-only repositories (no verify command configured) where
+`verify` must be null. `files` must match the diff in both directions.
+
+The CLI resolves its session by `ZDRIFT_SESSION_ID` or `ZCODE_SESSION_ID`;
+without either it falls back to the most recent session whose repository
+matches the current one, so cross-repo sessions never contaminate the
+anti-fabrication ledger. The Stop hook only ever attests into the session
+named by its input.
 
 ## Ledger entry
 
@@ -197,9 +210,22 @@ Agent.
   zdrift (unresolved status), so the record and the runtime agree.
 - The anti-fabrication ledger check runs whenever a report claims a verify
   pass, not only when no fast subset exists; a fabricated claim is drift even
-  when the command would pass.
+  when the command would pass. Containment is forward-only for the reason
+  recorded in the Verify section.
+- Glob patterns are gitignore-flavored, including the trailing-slash
+  directory form; the report file is exempt from scope and files-agreement,
+  the drift.json config is not.
 - Process classification favors blocking on listeners and worktree-referencing
   commands over raw cwd presence, because real sessions run host helpers
   (MCP servers, shell wrappers) whose cwd is the session directory.
+- Worktree reference matching accepts every spelling of the root: the
+  physical path git reports (`/private/tmp/x` on macOS), the logical spelling
+  ZCode launched from (`/tmp/x`), and the caller's cwd. The Stop hook and the
+  CLI compute the same variant set, so `zdrift clean` never contradicts the
+  Stop hook the way a physical-only match once did.
+- Wrapper shells whose command line embeds a zcode invocation (a headless
+  `zcode -p ... | grep` launcher) are protected tooling, not strays; the
+  protected-command match allows whitespace before the binary name for that
+  reason.
 - The hook block message embeds the absolute path of the plugin cache binary;
   zdrift is not on PATH for the agent.

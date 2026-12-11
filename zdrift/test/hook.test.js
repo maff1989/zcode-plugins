@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { ledgerEntry, normalizeTool } = require('../lib/hook');
+const { ledgerEntry, normalizeTool, loadLedger } = require('../lib/hook');
 
 const BIN = path.join(__dirname, '..', 'bin', 'zdrift');
 
@@ -159,4 +159,37 @@ test('Stop passes silently in an unarmed directory', () => {
   const r = runHook(state, 'Stop', { session_id: 'sess_c', cwd: dir }, ['--block']);
   assert.equal(r.code, 0);
   assert.equal(r.stderr.trim(), '');
+});
+
+test('ledger fallback picks the most recent session in the same repo only', () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'zdrift-state-'));
+  const rootA = '/repo/a';
+  const rootB = '/repo/b';
+  const mk = (sid, gitRoot, cmd) => {
+    const dir = path.join(state, 'sessions', sid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ session_id: sid, git_root: gitRoot }));
+    fs.writeFileSync(path.join(dir, 'ledger.jsonl'), JSON.stringify({ tool: 'Bash', command: cmd }) + '\n');
+  };
+  mk('sess_a1', rootA, 'echo a1');
+  mk('sess_b1', rootB, 'echo b1');
+  mk('sess_a2', rootA, 'echo a2'); // most recent by creation order? same mtime...
+  // Touch to order them: b1 newest overall, a2 newest in repo A.
+  const now = Date.now() / 1000;
+  fs.utimesSync(path.join(state, 'sessions', 'sess_a1'), now - 40, now - 40);
+  fs.utimesSync(path.join(state, 'sessions', 'sess_b1'), now - 10, now - 10);
+  fs.utimesSync(path.join(state, 'sessions', 'sess_a2'), now - 20, now - 20);
+
+  const prev = process.env.ZDRIFT_HOME;
+  process.env.ZDRIFT_HOME = state;
+  try {
+    const overall = loadLedger(null).map((e) => e.command);
+    assert.deepEqual(overall, ['echo b1']); // newest, no filter
+    const scoped = loadLedger(null, { root: rootA }).map((e) => e.command);
+    assert.deepEqual(scoped, ['echo a2']); // newest in repo A, not b1
+    assert.deepEqual(loadLedger(null, { root: '/repo/missing' }), []);
+  } finally {
+    if (prev === undefined) delete process.env.ZDRIFT_HOME;
+    else process.env.ZDRIFT_HOME = prev;
+  }
 });

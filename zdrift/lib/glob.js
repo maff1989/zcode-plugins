@@ -49,7 +49,10 @@ function toPosix(p) {
 
 function matchPattern(pattern, relPath) {
   const path = toPosix(relPath);
-  const pat = toPosix(pattern).replace(/^\.\/$/, '.').replace(/^\.\//, '');
+  let pat = toPosix(pattern).replace(/^\.\/$/, '.').replace(/^\.\//, '');
+  // gitignore semantics: a trailing slash names a directory; everything
+  // inside it matches ("docs/" behaves like "docs/**").
+  if (pat.endsWith('/')) pat += '**';
   const segs = pat.split('/').filter((s, i, a) => !(s === '' && i === a.length - 1));
   if (!pat.includes('/')) {
     // Basename rule: match the file's basename anywhere in the tree.

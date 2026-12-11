@@ -103,3 +103,27 @@ test('readReport on missing file', () => {
   assert.equal(r.ok, false);
   assert.ok(r.errors[0].startsWith('report not found'));
 });
+
+test('docs-only context accepts verify null and rejects a verify object', () => {
+  const r = baseReport();
+  r.verify = null;
+  const ctx = { ...CTX, docsOnly: true };
+  assert.equal(reportMod.validate(r, ctx).ok, true);
+
+  const withCmd = baseReport();
+  const v = reportMod.validate(withCmd, ctx);
+  assert.equal(v.ok, false);
+  assert.ok(v.errors.some((e) => e.includes('must be null for docs-only')));
+});
+
+test('repository with no commits accepts a null head', () => {
+  const r = baseReport();
+  r.head = null;
+  const ctx = { ...CTX, head: null };
+  assert.equal(reportMod.validate(r, ctx).ok, true);
+
+  const claimed = baseReport();
+  const v = reportMod.validate(claimed, ctx);
+  assert.equal(v.ok, false);
+  assert.ok(v.errors.some((e) => e.includes('field head should be null')));
+});

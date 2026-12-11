@@ -50,3 +50,16 @@ test('protectedPids guards pid 1, self, and ancestors', () => {
   assert.ok(guarded.has(1));
   assert.ok(guarded.has(process.pid));
 });
+
+test('isProtectedCommand matches zcode tooling inside wrapper commands', () => {
+  // A headless launcher subshell embeds the whole invocation, including
+  // "zcode -p ..."; it is host tooling, not a stray.
+  assert.equal(
+    proc.isProtectedCommand("/bin/zsh -c . '/x/snap.sh' && cd /tmp/repo && zcode -p 'hi' | grep -v x"),
+    true
+  );
+  assert.equal(proc.isProtectedCommand('/usr/local/bin/zcode-cli'), true);
+  assert.equal(proc.isProtectedCommand('node /tmp/repo/server.js'), false);
+  assert.equal(proc.isProtectedCommand('node -e require(http)').valueOf(), false);
+  assert.equal(proc.isProtectedCommand('/usr/sbin/lsof -nP -iTCP'), true);
+});

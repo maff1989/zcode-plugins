@@ -16,7 +16,8 @@ const USAGE = `zdrift <command> [options]
 
 commands:
   hook <event> [--block] [--paths a,b]   handle a ZCode hook event (JSON on stdin)
-  check [--block] [--paths a,b]          run the four checks in this repository
+  check [--block] [--paths a,b] [--report path]
+                                         run the four checks in this repository
   clean [--kill] [--rm]                  report stray processes (and artifacts); --kill terminates, --rm removes artifacts
   status                                 show the current session and last attestation
   report                                 generate a drift-report.json draft from the ledger
@@ -78,11 +79,12 @@ function cmdCheck(args) {
   const reportPath = reportIdx !== -1 ? args[reportIdx + 1] : null;
 
   const sid = currentSessionId();
+  const root = cfg.load(process.cwd()).root;
   const result = checkMod.runChecks({
     cwd: process.cwd(),
     session: sid,
     paths,
-    ledger: hookLib.loadLedger(sid),
+    ledger: hookLib.loadLedger(sid, { root }),
     reportPath,
   });
 
@@ -101,10 +103,10 @@ function cmdClean(args) {
   const scanned = procMod.scan({ worktree: root, ports: loaded.config.ports });
 
   // Blocking strays: listeners on configured ports, or processes whose
-  // command references the worktree (or the logical cwd it was run from).
-  const rootVariants = new Set([root, process.cwd()].filter(Boolean));
+  // command references the worktree in any spelling (physical, logical, cwd).
+  const variants = checkMod.rootVariants(root, process.cwd());
   const referencesWorktree = (cmd) =>
-    typeof cmd === 'string' && [...rootVariants].some((r) => cmd.includes(r));
+    typeof cmd === 'string' && variants.some((r) => cmd.includes(r));
   const listenerPids = new Set(scanned.listeners.map((l) => l.pid));
   const isBlocking = (p) => listenerPids.has(p.pid) || referencesWorktree(p.command);
 
@@ -128,7 +130,9 @@ function cmdClean(args) {
       process.stdout.write(`note    pid ${p.pid} cwd ${p.cwd} :: ${p.command} (in the worktree, but not listening and not started from worktree files)\n`);
     }
     for (const l of scanned.listeners) {
-      if (!scanned.processes.some((t) => t.pid === l.pid)) {
+      if (l.pid === null) {
+        process.stdout.write(`note    port ${l.port} has a listener whose pid is not visible; zdrift will not kill it\n`);
+      } else if (!scanned.processes.some((t) => t.pid === l.pid)) {
         process.stdout.write(`note    port ${l.port} listener pid ${l.pid} has its cwd outside the worktree; zdrift will not kill it\n`);
       }
     }
@@ -277,9 +281,9 @@ function cmdReport() {
     return 0;
   }
   const sid = currentSessionId() || 'sess_unknown';
-  const ledger = hookLib.loadLedger(currentSessionId());
+  const ledger = hookLib.loadLedger(currentSessionId(), { root: loaded.root });
   const facts = checkMod.gitFacts(loaded.root, loaded.config.base);
-  const reportFile = path.join(loaded.root, loaded.config.report);
+  const reportFile = path.resolve(loaded.root, loaded.config.report);
 
   const verifyCmd = loaded.config.fast || loaded.config.verify;
   let verifyExit = null;
@@ -288,12 +292,13 @@ function cmdReport() {
     if (backed.ok) verifyExit = 0;
   }
 
+  const reportRel = path.relative(loaded.root, reportFile);
   const report = {
     session: sid,
     head: facts.head,
     base: loaded.config.base,
     verify: verifyCmd ? { cmd: verifyCmd, exit: verifyExit, duration_ms: null } : null,
-    files: facts.changed.filter((f) => f !== loaded.config.report),
+    files: facts.changed.filter((f) => f !== reportRel),
     processes: [],
     open_items: [],
     subagents: ledger

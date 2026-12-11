@@ -52,11 +52,21 @@ function validate(report, ctx) {
     errors.push(`session mismatch: report says ${report.session}, this session is ${ctx.session}`);
   }
 
-  if (!headMatches(report.head, ctx.head || '')) {
-    errors.push(`stale head: report says ${report.head}, git HEAD is ${ctx.head || '(unknown)'}`);
+  if (ctx.head === null || ctx.head === undefined) {
+    // No commits yet (fresh repository): there is no HEAD to compare against.
+    if (report.head !== null && report.head !== undefined) {
+      errors.push(`field head should be null: repository has no commits, report says ${report.head}`);
+    }
+  } else if (!headMatches(report.head, ctx.head)) {
+    errors.push(`stale head: report says ${report.head}, git HEAD is ${ctx.head}`);
   }
 
-  if (!report.verify || typeof report.verify !== 'object') {
+  if (ctx.docsOnly) {
+    // Docs-only repositories have no verify command; the field is optional.
+    if (report.verify !== null && report.verify !== undefined && report.verify !== false) {
+      errors.push('field verify must be null for docs-only work (no verify command configured)');
+    }
+  } else if (!report.verify || typeof report.verify !== 'object') {
     errors.push('field verify must be an object with cmd and exit');
   } else {
     if (typeof report.verify.cmd !== 'string' || !report.verify.cmd) {

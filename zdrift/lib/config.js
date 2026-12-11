@@ -88,6 +88,11 @@ function load(dir, opts = {}) {
       if (drift[key] !== undefined) config[key] = drift[key];
     }
   }
+  // Empty or non-string commands mean "not configured", same as null.
+  for (const key of ['verify', 'fast']) {
+    if (config[key] !== null && typeof config[key] !== 'string') config[key] = null;
+    if (typeof config[key] === 'string' && !config[key].trim()) config[key] = null;
+  }
   if (config.verify === undefined || config.verify === null) {
     if (mode === 'defaults' && pkg && pkg.scripts && typeof pkg.scripts.verify === 'string') {
       config.verify = 'npm run verify';

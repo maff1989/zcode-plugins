@@ -49,7 +49,9 @@ function sha(input) {
   return crypto.createHash('sha256').update(JSON.stringify(input ?? null)).digest('hex').slice(0, 16);
 }
 
-function latestSessionDir() {
+// Most recent session directory, optionally restricted to a repository so a
+// CLI run in one repo never reads another repo's ledger.
+function latestSessionDir(rootFilter) {
   const sessionsRoot = path.join(home(), 'sessions');
   let entries = [];
   try {
@@ -60,22 +62,32 @@ function latestSessionDir() {
   let best = null;
   let bestMtime = 0;
   for (const name of entries) {
-    const stat = fs.statSync(path.join(sessionsRoot, name));
+    const dir = path.join(sessionsRoot, name);
+    if (rootFilter) {
+      try {
+        const s = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8'));
+        if (s.git_root && s.git_root !== rootFilter) continue;
+      } catch {
+        continue; // unreadable session: not a safe fallback
+      }
+    }
+    const stat = fs.statSync(dir);
     if (stat.mtimeMs > bestMtime) {
       bestMtime = stat.mtimeMs;
-      best = path.join(sessionsRoot, name);
+      best = dir;
     }
   }
   return best;
 }
 
-function loadLedger(sessionId) {
+function loadLedger(sessionId, opts = {}) {
   let file = null;
   if (sessionId) {
     file = path.join(sessionDir(sessionId), 'ledger.jsonl');
   } else {
-    // CLI use without a session env: fall back to the most recent session.
-    const dir = latestSessionDir();
+    // CLI use without a session env: fall back to the most recent session
+    // in the same repository.
+    const dir = latestSessionDir(opts.root || null);
     if (dir) file = path.join(dir, 'ledger.jsonl');
   }
   if (!file) return [];
@@ -180,7 +192,8 @@ function handlePostToolUse(input) {
 function handleStop(input, flags) {
   const sid = input.session_id || input.sessionId;
   const cwd = input.cwd || process.cwd();
-  const dir = sid ? sessionDir(sid) : latestSessionDir();
+  // Only attest into this session's own directory; never guess another one.
+  const dir = sid ? sessionDir(sid) : null;
   const ledger = loadLedger(sid);
 
   const result = checkMod.runChecks({ cwd, session: sid, ledger, paths: flags.paths });

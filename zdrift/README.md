@@ -56,7 +56,10 @@ Settings -> Plugins to suspend that.
 
 Patterns follow gitignore conventions: a pattern with `/` is anchored to the
 repository root, a pattern without `/` matches the basename at any depth, `**`
-matches across directories, `*` and `?` stay within one path segment.
+matches across directories, `*` and `?` stay within one path segment, and a
+trailing `/` names a directory (`docs/` matches everything inside `docs/`).
+`timeout_seconds` is the budget for one verify run; it is clamped to 840 so the
+check finishes inside the Stop hook's own 900 s window.
 
 ## The four checks
 
@@ -103,7 +106,7 @@ zdrift explain                  detailed failure reasons from the last attestati
 
 `ZDRIFT_HOME` overrides the state directory (default `~/.zcode/drift`);
 `ZDRIFT_SESSION_ID` or `ZCODE_SESSION_ID` selects the session; without one,
-zdrift uses the most recent session. When `zdrift` is not on PATH, the Stop
+zdrift uses the most recent session in the same repository. When `zdrift` is not on PATH, the Stop
 hook's block message shows the absolute command from the plugin cache.
 
 ## Report
@@ -124,7 +127,9 @@ hook's block message shows the absolute command from the plugin cache.
 
 Run `zdrift report` for a draft with `head`, `base`, `files`, and the
 ledger-backed verify result filled in, then complete `open_items` and
-`subagents` yourself.
+`subagents` yourself. Two special shapes: a docs-only repository (drift.json
+with `"verify": null`) carries `"verify": null` in the report, and a
+repository with no commits yet carries `"head": null`.
 
 ## Limitations
 
@@ -149,6 +154,12 @@ ledger-backed verify result filled in, then complete `open_items` and
   piped.
 - **Config changes are scope-checked.** Editing `.zcode/drift.json` is a real
   change: put `.zcode/**` in `allowed_paths` when config work is in scope.
+- **Attribution limits.** A configured-port listener whose pid cannot be read
+  (another user's process, restricted `/proc`) is reported as a note and never
+  killed. The CLI's ledger fallback only reads sessions whose repository
+  matches the current one, so cross-repo sessions do not contaminate checks.
+- **Session store growth.** State under `~/.zcode/drift/sessions/` accumulates
+  one directory per session and is not pruned automatically.
 
 ## Development
 
