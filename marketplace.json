@@ -8,6 +8,14 @@
       "description": "Linear MCP with worklog and QA workflows.",
       "displayName": "Linear Workflow",
       "category": "productivity"
+    },
+    {
+      "name": "zdrift",
+      "source": "./zdrift",
+      "version": "0.1.0",
+      "description": "Catch execution drift at the ZCode Stop boundary: verify, processes, scope, report.",
+      "displayName": "zdrift",
+      "category": "developer-tools"
     }
   ]
 }

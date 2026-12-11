@@ -24,3 +24,8 @@ a shared meaning is a bug.
 | Decision package | The comment format used to ask for a ruling on an unmeetable done-when: current text, why it cannot be met, proposed replacement, recommendation, one question. | Not an open-ended question. |
 | Publication label | The Linear label that makes an object public. | Applied at both initiative and project levels; a label write replaces the whole set. |
 | Public-safe | Free of secrets, tokens, internal hostnames, and personal data. | The standard for any publicly rendered card. |
+| Drift | The gap between what a session claims and what the repository and process table show. | The four checks name it; they do not repair it. |
+| Ledger | The per-session JSONL record of matched PostToolUse events. | Evidence for verify claims; written by the hook, never by the agent. |
+| Attestation | The hook's own record of a Stop check run. | The report is the agent's claim; the attestation is the hook's record. |
+| Stray | A live process in the worktree that listens on a configured port or was started from worktree files. | In-worktree host helpers are notes, not strays. |
+| Boundary test | The report note that justifies a deleted test file with a reason. | Without it, deleting a test blocks the stop. |
