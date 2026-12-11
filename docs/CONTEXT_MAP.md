@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | `linear-worklog` | Keeps a Linear board true as work happens: event comments, verified status moves, follow-ups, and reconciliations. | `linear-workflow/skills/linear-worklog/`, including the read-only evidence collector and its references. |
 | `qa` | Turns conversational QA into filed bugs, Linear first with a GitHub fallback. | `linear-workflow/skills/qa/`. |
-| Marketplace | Distributes the plugin: manifest, versioning, install and update instructions. | `marketplace.json`, `linear-workflow/.zcode-plugin/plugin.json`, the root README, and release tags. |
+| `zdrift` | Catches execution drift at the host's Stop boundary: verify, processes, scope, report. | `zdrift/` (hooks, `bin/zdrift`, `lib/`, the `drift-check` skill, tests). |
+| Marketplace | Distributes the plugins: manifest, versioning, install and update instructions. | `marketplace.json`, both `*/.zcode-plugin/plugin.json` files, the root README, and release tags. |
 
 ## Relationships
 
@@ -18,6 +19,8 @@
   Neither skill reads the other.
 - **linear-worklog to evidence collector (owning).** The skill owns the collector; the collector
   reads git, GitHub, and npm and writes nothing.
+- **zdrift to host hooks (upstream).** The host invokes zdrift's hooks at session boundaries and
+  trusts their exit codes; zdrift reads only its own state directory and the repository it runs in.
 - **Host to marketplace (upstream).** The host's plugin loader reads the manifests and skill files.
   It does not run the tests or read `REPO.md`.
 

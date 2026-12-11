@@ -1,0 +1,17 @@
+{
+  "name": "zdrift",
+  "version": "0.1.0",
+  "description": "Catch execution drift at the ZCode Stop boundary: verify, processes, scope, report.",
+  "author": {
+    "name": "Matthew Urgero"
+  },
+  "license": "MIT",
+  "keywords": [
+    "zdrift",
+    "drift",
+    "verification",
+    "stop-hook",
+    "process-hygiene"
+  ],
+  "skills": "./skills"
+}

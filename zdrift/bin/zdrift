@@ -1,0 +1,356 @@
+#!/usr/bin/env node
+'use strict';
+
+// zdrift: catch execution drift at the ZCode Stop boundary.
+// Commands: hook, check, clean, status, report, explain.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const cfg = require('../lib/config');
+const checkMod = require('../lib/check');
+const procMod = require('../lib/proc');
+const hookLib = require('../lib/hook');
+
+const USAGE = `zdrift <command> [options]
+
+commands:
+  hook <event> [--block] [--paths a,b]   handle a ZCode hook event (JSON on stdin)
+  check [--block] [--paths a,b] [--report path]
+                                         run the four checks in this repository
+  clean [--kill] [--rm]                  report stray processes (and artifacts); --kill terminates, --rm removes artifacts
+  status                                 show the current session and last attestation
+  report                                 generate a drift-report.json draft from the ledger
+  explain                                print detailed failure reasons from the last attestation
+
+environment:
+  ZDRIFT_HOME    state directory (default ~/.zcode/drift)
+  ZDRIFT_DEBUG   when set, hook mode dumps raw stdin into ZDRIFT_HOME/debug
+`;
+
+function fail(msg) {
+  process.stderr.write(`zdrift: ${msg}\n`);
+  process.exit(1);
+}
+
+function currentSessionId() {
+  return process.env.ZDRIFT_SESSION_ID || process.env.ZCODE_SESSION_ID || null;
+}
+
+function latestAttest() {
+  const sid = currentSessionId();
+  if (sid) {
+    const p = path.join(hookLib.sessionDir(sid), 'attest.json');
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8'));
+  }
+  // Fall back to the most recently modified session directory.
+  const root = path.join(hookLib.home(), 'sessions');
+  let best = null;
+  let bestMtime = 0;
+  try {
+    for (const name of fs.readdirSync(root)) {
+      const file = path.join(root, name, 'attest.json');
+      try {
+        const mtime = fs.statSync(file).mtimeMs;
+        if (mtime > bestMtime) {
+          bestMtime = mtime;
+          best = file;
+        }
+      } catch {
+        // no attest in this session
+      }
+    }
+  } catch {
+    return null;
+  }
+  if (!best) return null;
+  try {
+    return JSON.parse(fs.readFileSync(best, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function cmdCheck(args) {
+  const block = args.includes('--block');
+  const pathsIdx = args.indexOf('--paths');
+  const paths = pathsIdx !== -1 ? args[pathsIdx + 1] : null;
+  const reportIdx = args.indexOf('--report');
+  const reportPath = reportIdx !== -1 ? args[reportIdx + 1] : null;
+
+  const sid = currentSessionId();
+  const root = cfg.load(process.cwd()).root;
+  const result = checkMod.runChecks({
+    cwd: process.cwd(),
+    session: sid,
+    paths,
+    ledger: hookLib.loadLedger(sid, { root }),
+    reportPath,
+  });
+
+  process.stdout.write(checkMod.format(result) + '\n');
+  if (result.status === 'unarmed') return 0;
+  if (result.status === 'clean') return 0;
+  return block ? 2 : 1;
+}
+
+function cmdClean(args) {
+  const kill = args.includes('--kill');
+  const rm = args.includes('--rm');
+  const loaded = cfg.load(process.cwd());
+  const root = loaded.root;
+
+  const scanned = procMod.scan({ worktree: root, ports: loaded.config.ports });
+
+  // Blocking strays: listeners on configured ports, or processes whose
+  // command references the worktree in any spelling (physical, logical, cwd).
+  const variants = checkMod.rootVariants(root, process.cwd());
+  const referencesWorktree = (cmd) =>
+    typeof cmd === 'string' && variants.some((r) => cmd.includes(r));
+  const listenerPids = new Set(scanned.listeners.map((l) => l.pid));
+  const isBlocking = (p) => listenerPids.has(p.pid) || referencesWorktree(p.command);
+
+  const targets = scanned.processes.filter(isBlocking);
+  const notes = scanned.processes.filter((p) => !isBlocking(p));
+
+  if (!targets.length && !scanned.listeners.length) {
+    process.stdout.write(
+      notes.length
+        ? `zdrift clean: no stray processes or configured listeners (${notes.length} in-worktree note(s))\n`
+        : 'zdrift clean: no stray processes or configured listeners\n'
+    );
+  } else {
+    for (const l of scanned.listeners) {
+      process.stdout.write(`listen  port ${l.port} pid ${l.pid} :: ${l.command}\n`);
+    }
+    for (const p of targets) {
+      process.stdout.write(`stray   pid ${p.pid} cwd ${p.cwd} :: ${p.command}\n`);
+    }
+    for (const p of notes) {
+      process.stdout.write(`note    pid ${p.pid} cwd ${p.cwd} :: ${p.command} (in the worktree, but not listening and not started from worktree files)\n`);
+    }
+    for (const l of scanned.listeners) {
+      if (l.pid === null) {
+        process.stdout.write(`note    port ${l.port} has a listener whose pid is not visible; zdrift will not kill it\n`);
+      } else if (!scanned.processes.some((t) => t.pid === l.pid)) {
+        process.stdout.write(`note    port ${l.port} listener pid ${l.pid} has its cwd outside the worktree; zdrift will not kill it\n`);
+      }
+    }
+  }
+
+  if (kill) {
+    const killable = targets.filter((p) => !procMod.isProtectedCommand(p.command));
+    for (const p of targets.filter((x) => procMod.isProtectedCommand(x.command))) {
+      process.stdout.write(`skip    pid ${p.pid} is protected zdrift/ZCode tooling: ${p.command}\n`);
+    }
+    if (!killable.length) {
+      process.stdout.write('zdrift clean --kill: nothing to kill\n');
+    } else {
+      for (const p of killable) {
+        process.stdout.write(`term    pid ${p.pid}\n`);
+        try {
+          process.kill(p.pid, 'SIGTERM');
+        } catch (err) {
+          process.stdout.write(`        pid ${p.pid} SIGTERM failed: ${err.message}\n`);
+        }
+      }
+      const deadline = Date.now() + 4000;
+      const alive = () => killable.filter((p) => { try { process.kill(p.pid, 0); return true; } catch { return false; } });
+      let remaining = alive();
+      while (remaining.length && Date.now() < deadline) {
+        const res = spawnSync('/bin/sleep', ['0.2'], { stdio: 'ignore' });
+        if (res.error) break;
+        remaining = alive();
+      }
+      for (const p of remaining) {
+        process.stdout.write(`kill    pid ${p.pid}\n`);
+        try {
+          process.kill(p.pid, 'SIGKILL');
+        } catch (err) {
+          process.stdout.write(`        pid ${p.pid} SIGKILL failed: ${err.message}\n`);
+        }
+      }
+    }
+  }
+
+  if (rm) {
+    const { matchAny } = require('../lib/glob');
+    const porcelain = (() => {
+      try {
+        return require('node:child_process')
+          .execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' })
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+      } catch {
+        return [];
+      }
+    })();
+    for (const line of porcelain) {
+      if (!line.startsWith('??')) continue;
+      const file = line.slice(3).replace(/ -> .*/, '');
+      const rel = file.replace(/"(.*)"/, '$1');
+      if (matchAny(loaded.config.artifacts, rel)) {
+        const abs = path.join(root, rel);
+        try {
+          fs.rmSync(abs, { recursive: true, force: true });
+          process.stdout.write(`rm      ${rel}\n`);
+        } catch (err) {
+          process.stdout.write(`        rm ${rel} failed: ${err.message}\n`);
+        }
+      }
+    }
+  }
+
+  return 0;
+}
+
+function cmdStatus() {
+  const sid = currentSessionId();
+  const root = path.join(hookLib.home(), 'sessions');
+  let dir = null;
+  if (sid) {
+    const d = hookLib.sessionDir(sid);
+    if (fs.existsSync(d)) dir = d;
+  }
+  if (!dir) {
+    try {
+      const entries = fs.readdirSync(root).filter((n) => n.startsWith('sess_'));
+      let bestMtime = 0;
+      for (const name of entries) {
+        const mtime = fs.statSync(path.join(root, name)).mtimeMs;
+        if (mtime > bestMtime) {
+          bestMtime = mtime;
+          dir = path.join(root, name);
+        }
+      }
+    } catch {
+      // no sessions yet
+    }
+  }
+  if (!dir) {
+    process.stdout.write('zdrift status: no sessions recorded\n');
+    return 0;
+  }
+  const sessionFile = path.join(dir, 'session.json');
+  if (fs.existsSync(sessionFile)) {
+    const s = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
+    process.stdout.write(`session   ${s.session_id}\n`);
+    process.stdout.write(`cwd       ${s.cwd}\n`);
+    process.stdout.write(`git root  ${s.git_root}\n`);
+    process.stdout.write(`head      ${s.head}\n`);
+    process.stdout.write(`armed     ${s.armed} (mode ${s.mode})\n`);
+    process.stdout.write(`started   ${s.started_at}\n`);
+  } else {
+    process.stdout.write(`session   ${path.basename(dir)} (no session.json)\n`);
+  }
+  const attestFile = path.join(dir, 'attest.json');
+  if (fs.existsSync(attestFile)) {
+    const a = JSON.parse(fs.readFileSync(attestFile, 'utf8'));
+    process.stdout.write(`attest    ${a.status} at ${a.checked_at} (head ${a.head}, blocks ${a.block_count})\n`);
+    for (const c of a.checks || []) {
+      process.stdout.write(`  ${c.name.padEnd(7)} ${c.status}\n`);
+    }
+  } else {
+    process.stdout.write('attest    none yet\n');
+  }
+  return 0;
+}
+
+function cmdExplain() {
+  const a = latestAttest();
+  if (!a) {
+    process.stdout.write('zdrift explain: no attestation found\n');
+    return 0;
+  }
+  process.stdout.write(`status ${a.status}  head ${a.head}  blocks ${a.block_count}  checked ${a.checked_at}\n\n`);
+  for (const c of a.checks || []) {
+    process.stdout.write(`[${c.name}] ${c.status}\n  ${c.detail}\n`);
+    for (const item of c.items || []) process.stdout.write(`  - ${item}\n`);
+  }
+  if (a.verify && a.verify.output_tail) {
+    process.stdout.write(`\nverify output tail:\n${a.verify.output_tail}\n`);
+  }
+  return 0;
+}
+
+function cmdReport() {
+  const loaded = cfg.load(process.cwd());
+  if (!loaded.armed) {
+    process.stdout.write('zdrift report: not a zdrift repo; nothing to generate\n');
+    return 0;
+  }
+  const sid = currentSessionId() || 'sess_unknown';
+  const ledger = hookLib.loadLedger(currentSessionId(), { root: loaded.root });
+  const facts = checkMod.gitFacts(loaded.root, loaded.config.base);
+  const reportFile = path.resolve(loaded.root, loaded.config.report);
+
+  const verifyCmd = loaded.config.fast || loaded.config.verify;
+  let verifyExit = null;
+  if (verifyCmd) {
+    const backed = checkMod.ledgerBacksClaim(ledger, verifyCmd);
+    if (backed.ok) verifyExit = 0;
+  }
+
+  const reportRel = path.relative(loaded.root, reportFile);
+  const report = {
+    session: sid,
+    head: facts.head,
+    base: loaded.config.base,
+    verify: verifyCmd ? { cmd: verifyCmd, exit: verifyExit, duration_ms: null } : null,
+    files: facts.changed.filter((f) => f !== reportRel),
+    processes: [],
+    open_items: [],
+    subagents: ledger
+      .filter((e) => e.tool === 'Agent')
+      .map((e) => ({ id: e.agent_id, head: null, verified_by: null })),
+  };
+
+  const existing = fs.existsSync(reportFile);
+  if (existing) {
+    process.stdout.write(`zdrift report: ${reportFile} already exists; leaving it in place\n`);
+    return 0;
+  }
+  fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n');
+  process.stdout.write(`zdrift report: draft written to ${reportFile}\n`);
+  const todo = [];
+  if (verifyCmd && verifyExit !== 0) todo.push(`run \`${verifyCmd}\` so the ledger backs verify.exit 0`);
+  if (report.subagents.length) todo.push('fill in subagents[].head and verified_by');
+  todo.push('fill in open_items');
+  for (const t of todo) process.stdout.write(`  todo: ${t}\n`);
+  return 0;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const command = argv[0];
+  const rest = argv.slice(1);
+
+  switch (command) {
+    case 'hook':
+      process.exit(await hookLib.main(rest));
+    case 'check':
+      process.exit(cmdCheck(rest));
+    case 'clean':
+      process.exit(cmdClean(rest));
+    case 'status':
+      process.exit(cmdStatus());
+    case 'report':
+      process.exit(cmdReport());
+    case 'explain':
+      process.exit(cmdExplain());
+    case undefined:
+    case '--help':
+    case '-h':
+    case 'help':
+      process.stdout.write(USAGE);
+      process.exit(0);
+    default:
+      fail(`unknown command: ${command}\n\n${USAGE}`);
+  }
+}
+
+main().catch((err) => {
+  process.stderr.write(`zdrift: ${err.stack || err.message}\n`);
+  process.exit(1);
+});

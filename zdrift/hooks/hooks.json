@@ -1,0 +1,44 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "process",
+            "command": "${ZCODE_PLUGIN_ROOT}/bin/zdrift",
+            "args": ["hook", "SessionStart"],
+            "timeoutMs": 15000,
+            "statusMessage": "zdrift: recording session"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|ApplyPatch|Agent|Task",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "${ZCODE_PLUGIN_ROOT}/bin/zdrift",
+            "args": ["hook", "PostToolUse"],
+            "timeoutMs": 15000,
+            "statusMessage": "zdrift: recording tool event"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "process",
+            "command": "${ZCODE_PLUGIN_ROOT}/bin/zdrift",
+            "args": ["hook", "Stop", "--block"],
+            "timeoutMs": 900000,
+            "statusMessage": "zdrift: checking verify, processes, scope, report"
+          }
+        ]
+      }
+    ]
+  }
+}
