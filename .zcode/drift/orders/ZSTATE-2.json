@@ -1,0 +1,9 @@
+{
+  "id": "ZSTATE-2",
+  "intent": "Scaffold the zstate plugin: .zcode-plugin/plugin.json (v0.1.0, sibling conventions), hooks/hooks.json with SessionStart and PreToolUse(Bash matcher) hooks spawning /usr/bin/env node, bin/zstate with shebang and executable bit, skills/state-check/SKILL.md under 500 words (what gets hydrated, when; treat injected state as the only current state). Follow zdrift's file layout as the style reference; do not implement lib logic here.",
+  "dispatch": "subagent",
+  "base": "origin/main",
+  "done_when": [
+    { "type": "files", "expect": ["zstate/.zcode-plugin/plugin.json", "zstate/hooks/hooks.json", "zstate/bin/zstate", "zstate/skills/state-check/SKILL.md"], "mode": "all" }
+  ]
+}

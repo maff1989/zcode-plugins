@@ -37,12 +37,21 @@ state. Decisions recorded 2026-12-12:
 
 ## zdrift (merged through 0.2.0)
 
+- Dispatch evidence is per-session, but waves span sessions: an order
+  dispatched in an earlier session fails the "never dispatched" invariant in
+  later sessions that carry its done claim forward. Found live by the
+  w-zstate wave (session 2 refused to game it and escalated). Fix: accept a
+  tagged dispatch from prior ledgers whose session git_root matches, with the
+  current order hash.
+- Listener blocking should scope like killing: a configured-port listener
+  whose cwd is outside the session worktree (the user's own dev server on
+  the main checkout) should be a report-only note, not a Stop block.
+  Prerequisite for listing dev ports in the website repo's drift.json.
 - done_when clause types pr_state and ci_status, evaluated via gh at Stop
   reconciliation.
-- Wire `cd zdrift && node --test` into the Makefile verify target.
-- scripts/check_manifests.py covers linear-workflow only; generalize to both
-  plugins.
-- Regenerate REPO.md after structural changes.
-- Open: defaults-mode arming policy (any package.json repo arms); the
-  Lotusia website repo on the Linux host is unarmed pending an explicit
-  .zcode/drift.json at the git root.
+- Regenerate REPO.md after structural changes (root regenerated with the
+  zstate branch; repeat after it merges).
+- Open: defaults-mode arming policy (any package.json repo arms; ruled
+  "keep" 2026-12-12); the Lotusia website repo on the Linux host is unarmed
+  pending an explicit .zcode/drift.json at the git root (handoff prompt
+  delivered).

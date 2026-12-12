@@ -33,3 +33,7 @@ a shared meaning is a bug.
 | Wave | A batch of distributed work: a manifest listing work orders plus a status claim. | Completeness gates only the manifest's "complete" claim; mid-wave stops are advisory. |
 | Dispatch tag | The `[zdrift-order:id:hash]` marker embedding a work order's identity in a subagent prompt. | Binds the dispatch to the exact order text; a rewrite after dispatch blocks the stop. |
 | Accounting | The property that every work order is done with evidence or explicitly open with a reason, and every dispatch maps to its order. | What the Stop hook proves; capturing the card's intent is the parent compiler's job. |
+| Hydration | Querying an authoritative source and injecting the result into context at the moment it matters. | Hydrate-and-inject, never hydrate-and-remember; degradation is silence, never fabrication. |
+| Manifest | The compact (about one screen) live-state block injected at session start; anomalies first. | Detail on demand via `zstate show <class>`; absent sources yield absent sections. |
+| Slice | The short injection emitted immediately before a matched mutation or test command. | The moment that would have caught the dead-branch push. |
+| Instruction drift | AGENTS.md or SKILL.md files changing after the session hashed them at start. | Detected by re-hash at injection moments; surfaced as a re-read warning. |

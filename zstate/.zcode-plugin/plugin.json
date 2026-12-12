@@ -1,0 +1,17 @@
+{
+  "name": "zstate",
+  "version": "0.1.0",
+  "description": "Hydrate session state into the ZCode context: inject the current state at session start and before each Bash command.",
+  "author": {
+    "name": "Matthew Urgero"
+  },
+  "license": "MIT",
+  "keywords": [
+    "zstate",
+    "state",
+    "hydration",
+    "session-state",
+    "context-injection"
+  ],
+  "skills": "./skills"
+}

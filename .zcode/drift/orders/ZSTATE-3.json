@@ -1,0 +1,10 @@
+{
+  "id": "ZSTATE-3",
+  "intent": "Implement zstate v0.1 per the SPIKE.md contracts: lib modules for VCS state, CI/CD state, service state (ports/listeners/health incl. the false-green guard), and instruction drift (AGENTS.md + skill hashing with re-hash at injection moments); compact manifest (about one screen, anomalies promoted); PreToolUse injection before git push/merge/checkout, gh pr ops, and test/dev-server commands; zstate show <class> detail command; graceful degradation as silence. Node built-ins only; vendor the minimal process-scan from zdrift lib/proc.js with a provenance comment. Full node --test suite.",
+  "dispatch": "subagent",
+  "base": "origin/main",
+  "done_when": [
+    { "type": "files", "expect": ["zstate/lib/", "zstate/test/"] },
+    { "type": "command", "cmd": "make verify" }
+  ]
+}
