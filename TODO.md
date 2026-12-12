@@ -4,6 +4,13 @@ Last verified: 2026-12-12. Decisions here are settled scope unless marked
 open. Commit changes to this file in the same PR as the work they describe,
 or alone for pure decisions.
 
+Ruled 2026-12-12: defaults-mode arming stays (any package.json repo arms);
+hard-deny flip criteria ratified (two warned-then-done-it incidents); zstate
+v0.1 is built as the first real wave under zdrift accounting (this repository
+now carries .zcode/drift.json and the wave under .zcode/drift/, making the
+plugin repo its own dogfood). `make verify` now includes the zdrift node
+tests via test-node, skipped with a notice when node is absent.
+
 ## zstate (planned plugin, sibling of zdrift)
 
 Live-state hydration for agent loops: query authoritative sources at session
