@@ -1,6 +1,6 @@
 {
   "name": "zdrift",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Catch execution drift at the ZCode Stop boundary: verify, processes, scope, report.",
   "author": {
     "name": "Matthew Urgero"

@@ -16,6 +16,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const cfg = require('./config');
 const checkMod = require('./check');
+const orderMod = require('./order');
 
 const MAX_BLOCKS = 3;
 
@@ -141,6 +142,9 @@ function ledgerEntry(input) {
     entry.title = ti.description || tr.description || null;
     entry.child_session = tr.childSessionId || null;
     entry.output_file = tr.outputFile || null;
+    // Order tags the parent embedded in the dispatch prompt, for the
+    // dispatch-to-order reconciliation at Stop.
+    entry.order_tags = orderMod.orderTags(ti.prompt || tr.prompt || '');
   }
   return entry;
 }
@@ -227,6 +231,7 @@ function handleStop(input, flags) {
           checked_at: new Date().toISOString(),
           checks: result.checks,
           verify: result.verify,
+          wave: result.wave || null,
         },
         null,
         2

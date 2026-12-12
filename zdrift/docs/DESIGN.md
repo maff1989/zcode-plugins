@@ -3,8 +3,16 @@
 ## Goal
 
 Catch execution drift where it matters: the moment a session claims to be
-done. Enforcement lives in the Stop hook, the evidence trail in a PostToolUse
-ledger, the explanation in the drift-check skill.
+done. Drift is a done-claim not backed by an accounting of the required
+work. Enforcement lives in the Stop hook, the evidence trail in a
+PostToolUse ledger, the explanation in the drift-check skill, and the
+distributed-work contract in waves of work orders.
+
+The guarantee is accounting, not semantics: every unit of distributed work is
+done with evidence or explicitly declared open with a reason, and every
+dispatch maps to the contract it was handed. Proving that a done_when
+captured the card's intent is the parent compiler's responsibility; the
+parent is also the reviewer, so the trust sits with the reviewer by design.
 
 ## Surfaces
 
@@ -122,6 +130,48 @@ verify claim is caught only by the parent's own verify run and the ledger.
 
 ## Check semantics
 
+### Waves and work orders
+
+A wave manifest (`.zcode/drift/wave.json`, path configurable via the `wave`
+config key) lists work orders compiled by the parent from the distributed
+plan. Each order (`.zcode/drift/orders/<id>.json`) carries `id`, `intent`
+prose, `dispatch` (`subagent` or `parent`), an optional `base`, and a
+`done_when` array of clauses:
+
+- `files`: diff entries against the order's base must match the `expect`
+  patterns (`mode: "any"` needs one pattern hit, `"all"` needs every pattern
+  hit).
+- `command`: the parent session's ledger must contain a Bash run containing
+  the command, clean and untruncated, with no tool event of any kind after
+  it (last-event freshness; head-anchoring is useless because distributed
+  work is typically uncommitted). zdrift's own read-only runs (check,
+  explain, report, status) do not count as activity, so the recommended
+  verify-then-self-check sequence does not stale its own evidence;
+  `zdrift clean` does count because it mutates the worktree.
+- `report`: `report.subagents` must countersign the order with `verified_by`.
+
+The parent embeds a dispatch tag `[zdrift-order:<id>:<hash>]` (hash =
+sha256 of the order file, first 12 hex) in each subagent's prompt; the
+ledger's Agent entry records the tags it finds. Reconciliation:
+
+- An order claimed `done` must pass every clause (invariant: false
+  accounting blocks at every stop).
+- An order declared `open` must carry a reason; at `status: "complete"` an
+  honest open is legitimate accounting (consciously deferred work).
+- An unaccounted order blocks only when the manifest claims `complete`;
+  mid-wave stops are advisory.
+- A dispatch with no tag blocks unless `report.subagents` declares it
+  `role: "scout"` (read-only exploration).
+- A tag whose hash differs from the current order file blocks: the contract
+  was rewritten after the dispatch.
+- A `dispatch: "subagent"` order claimed done must have a tagged dispatch,
+  unless the report says `executed_by: "parent"` (reassignment).
+
+Command evidence exists only in the parent ledger because subagent tool
+events never reach it; the parent therefore runs any verify-cited command
+itself, after all work lands, which is the run the repo standards already
+mandate. Subagent results are report claims countersigned by the parent.
+
 ### Arming
 
 `drift.json` present, or `package.json` present, and the directory is a git
@@ -132,15 +182,17 @@ unparseable drift.json still counts as config mode with default values.
 
 ### Verify
 
-Run `fast ?? verify` with `/bin/sh -c`, timeout `min(timeout_seconds, 840)`
-(default 600; the clamp keeps the check inside the Stop hook's 900 s window).
-Record exit, duration, sha256 of combined output, tail. Additionally,
-when the report claims a verify pass, the claimed command must appear inside
-a ledger Bash event (forward containment only: the command that ran includes
-the claimed command, so a short unrelated entry like `true` cannot back
-`npm run verify || true`) with exit code 0 and untruncated output. The hook's
-own run catches real failures; the ledger cross-check catches fabricated
-claims.
+Repository verification belongs to the repository standards and upstream CI;
+zdrift does not execute a third run. The check validates the report's verify
+claim as evidence: a ledger Bash event containing the claimed command
+(forward containment only, so a short unrelated entry like `true` cannot back
+`npm run verify || true`), exit code 0, untruncated output, and last-event
+freshness (no tool event recorded after the run; run the verify command
+last). `verify_at_stop: true` in drift.json restores Stop-time execution with
+`/bin/sh -c`, timeout `min(timeout_seconds, 840)`, recording exit, duration,
+sha256, and tail; a defaults-mode repo with no verify command skips with a
+note instead of blocking. A docs-only config (`verify: null`) skips and the
+report carries `verify: null`.
 
 ### Processes
 
@@ -177,10 +229,13 @@ config is a real change).
 
 Required: `session`, `head`, `base`, `verify{cmd,exit}`, `files`,
 `processes`, `open_items`; `subagents` when the ledger contains an Agent
-event. `head` must equal HEAD or be a prefix of at least 7 characters; in a
-repository with no commits, `head` must be null instead. `verify.exit` must
-be 0, except in docs-only repositories (no verify command configured) where
-`verify` must be null. `files` must match the diff in both directions.
+event; `orders` when a wave manifest exists (entries: `id`, `status` in
+`done|open`, `reason` required when open; the wave check verifies the claims,
+the validator checks the shape). `head` must equal HEAD or be a prefix of at
+least 7 characters; in a repository with no commits, `head` must be null
+instead. `verify.exit` must be 0, except in docs-only repositories (no
+verify command configured) where `verify` must be null. `files` must match
+the diff in both directions.
 
 The CLI resolves its session by `ZDRIFT_SESSION_ID` or `ZCODE_SESSION_ID`;
 without either it falls back to the most recent session whose repository
@@ -229,3 +284,10 @@ Agent.
   reason.
 - The hook block message embeds the absolute path of the plugin cache binary;
   zdrift is not on PATH for the agent.
+- v0.2.0 redefined drift from execution hygiene to work accounting. Repo
+  verify stopped being executed at Stop (evidence validation only,
+  `verify_at_stop` opts back in) because standards and CI already run it;
+  the hook's unique value is the reconciliation nobody else can do.
+- Wave completeness gates only the manifest's `complete` claim, so mid-wave
+  stops stay advisory; a parent that never flips the status skips the gate,
+  which `zdrift status` surfaces but nothing blocks.

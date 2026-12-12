@@ -29,3 +29,7 @@ a shared meaning is a bug.
 | Attestation | The hook's own record of a Stop check run. | The report is the agent's claim; the attestation is the hook's record. |
 | Stray | A live process in the worktree that listens on a configured port or was started from worktree files. | In-worktree host helpers are notes, not strays. |
 | Boundary test | The report note that justifies a deleted test file with a reason. | Without it, deleting a test blocks the stop. |
+| Work order | The machine-readable compilation of one unit of distributed work: id, intent, dispatch, done_when clauses. | Parent-authored before dispatch; the prose-to-evidence translation happens once, at compile time. |
+| Wave | A batch of distributed work: a manifest listing work orders plus a status claim. | Completeness gates only the manifest's "complete" claim; mid-wave stops are advisory. |
+| Dispatch tag | The `[zdrift-order:id:hash]` marker embedding a work order's identity in a subagent prompt. | Binds the dispatch to the exact order text; a rewrite after dispatch blocks the stop. |
+| Accounting | The property that every work order is done with evidence or explicitly open with a reason, and every dispatch maps to its order. | What the Stop hook proves; capturing the card's intent is the parent compiler's job. |

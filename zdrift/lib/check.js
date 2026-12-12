@@ -1,7 +1,8 @@
 'use strict';
 
-// The four Stop-boundary checks: verify, processes, scope, report.
-// runChecks is pure-ish: git and process inspection are injectable for tests.
+// The Stop-boundary checks: verify (evidence), processes, scope, report,
+// and wave reconciliation. runChecks is pure-ish: git and process
+// inspection are injectable for tests.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +11,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const cfg = require('./config');
 const proc = require('./proc');
 const reportMod = require('./report');
+const orderMod = require('./order');
 const { matchAny } = require('./glob');
 
 const TEST_FILE_PATTERNS = ['**/*.test.*', '**/*.spec.*', 'tests/**'];
@@ -178,8 +180,16 @@ function runChecks(opts) {
 
   const read = reportMod.readReport(reportFile);
   const report = read.report;
+  const waveBundle = orderMod.loadWave(loaded.root, config);
+  result.wave = waveBundle
+    ? { file: waveBundle.file, status: waveBundle.wave.status, orders: waveBundle.orders.length }
+    : null;
 
   // ---- 1. verify ----
+  // Repo verification is owned by the repository standards and upstream CI.
+  // zdrift validates the claim as ledger evidence (a clean, fresh run) and
+  // executes a command itself only when verify_at_stop opts in, or when a
+  // done_when command clause has no evidence.
   const docsOnly = config.verify === null && config.fast === null;
   const verifyCheck = { name: 'verify', status: 'pass', items: [], detail: '' };
   if (docsOnly && loaded.mode === 'config') {
@@ -187,11 +197,11 @@ function runChecks(opts) {
     verifyCheck.detail = 'docs-only: verify is null in .zcode/drift.json';
     result.verify = { skipped: true };
   } else if (loaded.verifyMissing) {
-    verifyCheck.status = 'fail';
+    verifyCheck.status = 'skip';
     verifyCheck.detail =
-      'no verify command: add a verify script to package.json, or create .zcode/drift.json with "verify" (null allows docs-only work)';
+      'no verify command configured; repository standards and CI own repo verification';
     result.verify = { skipped: true };
-  } else {
+  } else if (config.verify_at_stop === true) {
     const ran = runVerify(loaded.root, config);
     result.verify = ran;
     if (ran.failed_to_run) {
@@ -206,14 +216,26 @@ function runChecks(opts) {
     } else {
       verifyCheck.detail = `${ran.cmd} exited 0 (${ran.duration_ms} ms)`;
     }
-    // Anti-fabrication: a report claiming a verify pass must be backed by a
-    // matching Bash ledger event with a full, successful output.
     if (report && report.verify && report.verify.cmd) {
       const backed = ledgerBacksClaim(opts.ledger, report.verify.cmd);
       if (!backed.ok) {
         verifyCheck.status = 'fail';
         verifyCheck.detail += '; ' + backed.reason;
       }
+    }
+  } else {
+    result.verify = { skipped: true, evidence_only: true };
+    if (report && report.verify && report.verify.cmd) {
+      const ev = orderMod.commandEvidence(opts.ledger, report.verify.cmd);
+      if (ev.ok) {
+        verifyCheck.detail = `evidence: "${report.verify.cmd}" ran clean and fresh in the ledger`;
+      } else {
+        verifyCheck.status = 'fail';
+        verifyCheck.detail = `claim not backed: ${ev.reason}`;
+      }
+    } else {
+      verifyCheck.status = 'skip';
+      verifyCheck.detail = 'no verify claim to check; execution deferred to repo standards and CI';
     }
   }
   result.checks.push(verifyCheck);
@@ -303,12 +325,48 @@ function runChecks(opts) {
       changedFiles,
       subagentsUsed,
       docsOnly,
+      wavePresent: Boolean(waveBundle),
     });
     reportCheck.items.push(...v.errors);
   }
   if (reportCheck.items.length) reportCheck.status = 'fail';
   reportCheck.detail = read.ok ? `${reportRel} present, head ${facts.head || '?'}` : reportFile;
   result.checks.push(reportCheck);
+
+  // ---- 5. wave ----
+  // Reconciliation of the distributed work: every order done with evidence
+  // or declared open with a reason, every dispatch mapped to the order (and
+  // hash) it was handed. False accounting blocks at every stop; outstanding
+  // completeness blocks only when the wave claims complete.
+  const waveCheck = { name: 'wave', status: 'pass', items: [], detail: '' };
+  if (!waveBundle) {
+    waveCheck.status = 'skip';
+    waveCheck.detail = 'no wave manifest (plan-less repository)';
+  } else {
+    const rec = orderMod.reconcile({
+      root: loaded.root,
+      config,
+      waveBundle,
+      ledger: opts.ledger,
+      report,
+      factsFor: (base) => gitFacts(loaded.root, base),
+    });
+    result.reconciliation = rec;
+    for (const f of rec.invariant) waveCheck.items.push(f);
+    const complete = waveBundle.wave.status === 'complete';
+    for (const c of rec.completeness) {
+      if (complete) waveCheck.items.push(c);
+      else waveCheck.items.push(`note: ${c} (wave in progress)`);
+    }
+    for (const n of rec.notes) waveCheck.items.push(`note: ${n}`);
+    if (rec.invariant.length || (complete && rec.completeness.length)) {
+      waveCheck.status = 'fail';
+      waveCheck.detail = `${waveBundle.wave.wave || 'wave'} ${complete ? 'claims complete' : 'in progress'}: ${rec.invariant.length} accounting failure(s)${complete ? `, ${rec.completeness.length} unaccounted` : ''}`;
+    } else {
+      waveCheck.detail = `${waveBundle.wave.wave || 'wave'} ${complete ? 'complete and accounted' : 'in progress'}: ${rec.notes.length} note(s)`;
+    }
+  }
+  result.checks.push(waveCheck);
 
   result.status = result.checks.some((c) => c.status === 'fail') ? 'drift' : 'clean';
   return result;
@@ -318,7 +376,7 @@ function format(result) {
   const lines = [];
   const failed = result.checks.filter((c) => c.status === 'fail').length;
   lines.push(
-    `zdrift: ${result.status === 'clean' ? 'all checks passed' : result.status === 'unarmed' ? 'not armed (no checks run)' : `${failed} of 4 checks failed`}`
+    `zdrift: ${result.status === 'clean' ? 'all checks passed' : result.status === 'unarmed' ? 'not armed (no checks run)' : `${failed} of ${result.checks.length} checks failed`}`
   );
   lines.push('');
   for (const c of result.checks) {

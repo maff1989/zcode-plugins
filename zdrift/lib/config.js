@@ -22,6 +22,8 @@ const DEFAULTS = {
   artifacts: [],
   report: 'drift-report.json',
   timeout_seconds: 600,
+  verify_at_stop: false,
+  wave: '.zcode/drift/wave.json',
 };
 
 const KNOWN_KEYS = Object.keys(DEFAULTS);

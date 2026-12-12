@@ -4,10 +4,10 @@ Last verified: 2026-12-07
 
 This repository is a ZCode plugin marketplace. It ships two plugins: `linear-workflow` (the Linear
 MCP server, the `linear-worklog` skill, the `qa` skill, and three slash commands) and `zdrift`
-(Stop-boundary drift checks: hooks, a Node CLI, and the `drift-check` skill). The
-`linear-worklog` skill is prose; its only executable code is the read-only evidence collector at
-`linear-workflow/skills/linear-worklog/scripts/collect-evidence.py`. zdrift is Node built-ins
-only.
+(Stop-boundary drift checks over waves of work orders: hooks, a Node CLI, and the `drift-check`
+skill). The `linear-worklog` skill is prose; its only executable code is the read-only evidence
+collector at `linear-workflow/skills/linear-worklog/scripts/collect-evidence.py`. zdrift is Node
+built-ins only.
 
 ## Commands
 
