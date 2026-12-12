@@ -11,13 +11,15 @@ const cfg = require('../lib/config');
 const checkMod = require('../lib/check');
 const procMod = require('../lib/proc');
 const hookLib = require('../lib/hook');
+const orderMod = require('../lib/order');
 
 const USAGE = `zdrift <command> [options]
 
 commands:
   hook <event> [--block] [--paths a,b]   handle a ZCode hook event (JSON on stdin)
   check [--block] [--paths a,b] [--report path]
-                                         run the four checks in this repository
+                                         run the checks in this repository
+  check --order <path> [--block]         evaluate one work order (subagent self-check)
   clean [--kill] [--rm]                  report stray processes (and artifacts); --kill terminates, --rm removes artifacts
   status                                 show the current session and last attestation
   report                                 generate a drift-report.json draft from the ledger
@@ -77,6 +79,10 @@ function cmdCheck(args) {
   const paths = pathsIdx !== -1 ? args[pathsIdx + 1] : null;
   const reportIdx = args.indexOf('--report');
   const reportPath = reportIdx !== -1 ? args[reportIdx + 1] : null;
+  const orderIdx = args.indexOf('--order');
+  const orderPath = orderIdx !== -1 ? args[orderIdx + 1] : null;
+
+  if (orderPath) return cmdCheckOrder(orderPath, block);
 
   const sid = currentSessionId();
   const root = cfg.load(process.cwd()).root;
@@ -92,6 +98,46 @@ function cmdCheck(args) {
   if (result.status === 'unarmed') return 0;
   if (result.status === 'clean') return 0;
   return block ? 2 : 1;
+}
+
+// Subagent self-check: evaluate one work order against the current tree,
+// the session ledger, and (if present) the report.
+function cmdCheckOrder(orderPath, block) {
+  const loaded = cfg.load(process.cwd());
+  const file = path.resolve(process.cwd(), orderPath);
+  let order;
+  try {
+    order = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    process.stdout.write(`zdrift check --order: cannot read ${file}: ${err.message}\n`);
+    return 1;
+  }
+  const shapeErrors = orderMod.validateOrderShape(order);
+  if (shapeErrors.length) {
+    for (const e of shapeErrors) process.stdout.write(`order invalid: ${e}\n`);
+    return 1;
+  }
+  const sid = currentSessionId();
+  const ledger = hookLib.loadLedger(sid, { root: loaded.root });
+  const report = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(path.resolve(loaded.root, loaded.config.report), 'utf8'));
+    } catch {
+      return null;
+    }
+  })();
+  const facts = checkMod.gitFacts(loaded.root, order.base || loaded.config.base);
+  const evaluation = orderMod.evaluateOrder(order, { facts, ledger, report, base: order.base });
+
+  const hash = orderMod.hashFile(file);
+  if (hash) {
+    process.stdout.write(`dispatch tag for this order: [zdrift-order:${order.id}:${hash}]\n`);
+  }
+  process.stdout.write(`order ${order.id}: ${evaluation.ok ? 'all done_when clauses satisfied' : 'clauses failing'}\n`);
+  for (const c of evaluation.clauses) {
+    process.stdout.write(`  ${c.ok ? 'ok  ' : 'FAIL'} ${JSON.stringify(c.clause)}\n       ${c.detail}\n`);
+  }
+  return evaluation.ok ? 0 : block ? 2 : 1;
 }
 
 function cmdClean(args) {
@@ -248,6 +294,9 @@ function cmdStatus() {
   if (fs.existsSync(attestFile)) {
     const a = JSON.parse(fs.readFileSync(attestFile, 'utf8'));
     process.stdout.write(`attest    ${a.status} at ${a.checked_at} (head ${a.head}, blocks ${a.block_count})\n`);
+    if (a.wave) {
+      process.stdout.write(`wave      ${a.wave.status} (${a.wave.orders} order(s), ${path.basename(a.wave.file)})\n`);
+    }
     for (const c of a.checks || []) {
       process.stdout.write(`  ${c.name.padEnd(7)} ${c.status}\n`);
     }
@@ -288,9 +337,26 @@ function cmdReport() {
   const verifyCmd = loaded.config.fast || loaded.config.verify;
   let verifyExit = null;
   if (verifyCmd) {
-    const backed = checkMod.ledgerBacksClaim(ledger, verifyCmd);
-    if (backed.ok) verifyExit = 0;
+    const ev = orderMod.commandEvidence(ledger, verifyCmd);
+    if (ev.ok) verifyExit = 0;
   }
+
+  const waveBundle = orderMod.loadWave(loaded.root, loaded.config);
+  const orders = waveBundle
+    ? waveBundle.orders
+        .filter((o) => o.order)
+        .map((o) => {
+          const evaluation = orderMod.evaluateOrder(o.order, {
+            facts: checkMod.gitFacts(loaded.root, o.order.base || waveBundle.wave.base || loaded.config.base),
+            ledger,
+            report: null,
+            base: o.order.base,
+          });
+          return evaluation.ok
+            ? { id: o.order.id, status: 'done' }
+            : { id: o.order.id, status: 'open', reason: '' };
+        })
+    : undefined;
 
   const reportRel = path.relative(loaded.root, reportFile);
   const report = {
@@ -303,8 +369,15 @@ function cmdReport() {
     open_items: [],
     subagents: ledger
       .filter((e) => e.tool === 'Agent')
-      .map((e) => ({ id: e.agent_id, head: null, verified_by: null })),
+      .map((e) => ({
+        id: e.agent_id,
+        head: null,
+        verified_by: null,
+        order: (e.order_tags || [])[0] ? e.order_tags[0].id : null,
+        role: (e.order_tags || []).length ? undefined : 'scout',
+      })),
   };
+  if (orders) report.orders = orders;
 
   const existing = fs.existsSync(reportFile);
   if (existing) {
@@ -314,8 +387,14 @@ function cmdReport() {
   fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n');
   process.stdout.write(`zdrift report: draft written to ${reportFile}\n`);
   const todo = [];
-  if (verifyCmd && verifyExit !== 0) todo.push(`run \`${verifyCmd}\` so the ledger backs verify.exit 0`);
+  if (verifyCmd && verifyExit !== 0) todo.push(`run \`${verifyCmd}\` last so the ledger has fresh clean evidence`);
   if (report.subagents.length) todo.push('fill in subagents[].head and verified_by');
+  if (orders) {
+    todo.push('fill in a reason for every report.orders entry still open');
+    if (waveBundle.wave.status !== 'complete') {
+      todo.push('set wave status to "complete" in the wave manifest before the final stop');
+    }
+  }
   todo.push('fill in open_items');
   for (const t of todo) process.stdout.write(`  todo: ${t}\n`);
   return 0;

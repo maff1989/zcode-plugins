@@ -166,13 +166,49 @@ test('in-worktree infrastructure process is a note, not a block', () => {
   assert.ok(procCheck.items.some((i) => i.startsWith('note: pid 6002')));
 });
 
-test('failing verify command fails the verify check', () => {
+test('failing verify command fails only under verify_at_stop (evidence-only default)', () => {
   const dir = tmpRepo();
   writeDrift(dir, { verify: 'exit 3', base: 'main', ports: [] });
   const result = runChecks({ cwd: dir, scan: noStrays });
   const verify = result.checks.find((c) => c.name === 'verify');
-  assert.equal(verify.status, 'fail');
-  assert.ok(verify.detail.includes('exited 3'));
+  assert.equal(verify.status, 'skip'); // no report claim: nothing to validate, no execution
+
+  writeDrift(dir, { verify: 'exit 3', base: 'main', ports: [], verify_at_stop: true });
+  const strict = runChecks({ cwd: dir, scan: noStrays });
+  const strictVerify = strict.checks.find((c) => c.name === 'verify');
+  assert.equal(strictVerify.status, 'fail');
+  assert.ok(strictVerify.detail.includes('exited 3'));
+});
+
+test('plan-less repo validates a verify claim by fresh ledger evidence only', () => {
+  const dir = tmpRepo();
+  writeDrift(dir, { verify: 'npm run verify', base: 'main', ports: [] });
+  fs.writeFileSync(path.join(dir, 'a.js'), 'x\n'); // worktree change; verify never really ran
+  fs.writeFileSync(
+    path.join(dir, 'drift-report.json'),
+    JSON.stringify({
+      session: 'sess_t',
+      head: git(dir, ['rev-parse', 'HEAD']).trim(),
+      base: 'main',
+      verify: { cmd: 'npm run verify', exit: 0 },
+      files: ['a.js'],
+      processes: [],
+      open_items: [],
+    })
+  );
+  const result = runChecks({
+    cwd: dir,
+    session: 'sess_t',
+    ledger: [
+      { ts: '2026-12-12T10:00:00Z', tool: 'Write', file_path: '/a.js' },
+      { ts: '2026-12-12T10:05:00Z', tool: 'Bash', command: 'npm run verify', exit_code: 0, truncated: false },
+    ],
+    scan: noStrays,
+  });
+  const verify = result.checks.find((c) => c.name === 'verify');
+  assert.equal(verify.status, 'pass', verify.detail);
+  assert.ok(verify.detail.includes('ran clean and fresh'));
+  assert.equal(result.verify.evidence_only, true);
 });
 
 test('docs-only null verify skips the verify check', () => {
@@ -203,7 +239,7 @@ test('report claiming verify pass without a ledger match fails', () => {
   const result = runChecks({ cwd: dir, session: 'sess_t', ledger: [], scan: noStrays });
   const verify = result.checks.find((c) => c.name === 'verify');
   assert.equal(verify.status, 'fail');
-  assert.ok(verify.detail.includes('no matching command in the ledger'));
+  assert.ok(verify.detail.includes('claim not backed'));
 });
 
 test('stale report head fails the report check', () => {

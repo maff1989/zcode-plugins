@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `linear-worklog` | Keeps a Linear board true as work happens: event comments, verified status moves, follow-ups, and reconciliations. | `linear-workflow/skills/linear-worklog/`, including the read-only evidence collector and its references. |
 | `qa` | Turns conversational QA into filed bugs, Linear first with a GitHub fallback. | `linear-workflow/skills/qa/`. |
-| `zdrift` | Catches execution drift at the host's Stop boundary: verify, processes, scope, report. | `zdrift/` (hooks, `bin/zdrift`, `lib/`, the `drift-check` skill, tests). |
+| `zdrift` | Catches execution drift at the host's Stop boundary: work-order reconciliation, process hygiene, scope, and the report. | `zdrift/` (hooks, `bin/zdrift`, `lib/`, the `drift-check` skill, tests). |
 | Marketplace | Distributes the plugins: manifest, versioning, install and update instructions. | `marketplace.json`, both `*/.zcode-plugin/plugin.json` files, the root README, and release tags. |
 
 ## Relationships

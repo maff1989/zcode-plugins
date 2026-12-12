@@ -85,6 +85,28 @@ function validate(report, ctx) {
     errors.push('field subagents is required when the parent used the Agent tool');
   }
 
+  // Orders accounting: when a wave manifest exists, the report must carry a
+  // structured entry for every order (the reconciliation check verifies the
+  // claims; this validates the shape).
+  if (ctx.wavePresent) {
+    if (!Array.isArray(report.orders)) {
+      errors.push('field orders is required when a wave manifest is present');
+    } else {
+      for (const claim of report.orders) {
+        if (!claim || typeof claim !== 'object' || typeof claim.id !== 'string' || !claim.id) {
+          errors.push('report.orders entries need a non-empty id');
+          continue;
+        }
+        if (claim.status !== 'done' && claim.status !== 'open') {
+          errors.push(`order ${claim.id}: status must be "done" or "open", got ${JSON.stringify(claim.status)}`);
+        }
+        if (claim.status === 'open' && (!claim.reason || !String(claim.reason).trim())) {
+          errors.push(`order ${claim.id}: declared open without a reason`);
+        }
+      }
+    }
+  }
+
   if (Array.isArray(report.files) && Array.isArray(ctx.changedFiles)) {
     const claimed = new Set(report.files);
     const actual = new Set(ctx.changedFiles);
