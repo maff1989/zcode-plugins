@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "process",
-            "command": "${ZCODE_PLUGIN_ROOT}/bin/zdrift",
-            "args": ["hook", "SessionStart"],
+            "command": "/usr/bin/env",
+            "args": ["node", "${ZCODE_PLUGIN_ROOT}/bin/zdrift", "hook", "SessionStart"],
             "timeoutMs": 15000,
             "statusMessage": "zdrift: recording session"
           }
@@ -19,8 +19,8 @@
         "hooks": [
           {
             "type": "process",
-            "command": "${ZCODE_PLUGIN_ROOT}/bin/zdrift",
-            "args": ["hook", "PostToolUse"],
+            "command": "/usr/bin/env",
+            "args": ["node", "${ZCODE_PLUGIN_ROOT}/bin/zdrift", "hook", "PostToolUse"],
             "timeoutMs": 15000,
             "statusMessage": "zdrift: recording tool event"
           }
@@ -32,10 +32,10 @@
         "hooks": [
           {
             "type": "process",
-            "command": "${ZCODE_PLUGIN_ROOT}/bin/zdrift",
-            "args": ["hook", "Stop", "--block"],
+            "command": "/usr/bin/env",
+            "args": ["node", "${ZCODE_PLUGIN_ROOT}/bin/zdrift", "hook", "Stop", "--block"],
             "timeoutMs": 900000,
-            "statusMessage": "zdrift: checking verify, processes, scope, report"
+            "statusMessage": "zdrift: checking verify, processes, scope, report, wave"
           }
         ]
       }

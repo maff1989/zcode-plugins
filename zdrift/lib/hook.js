@@ -255,10 +255,18 @@ function handleStop(input, flags) {
   }
   process.stderr.write(checkMod.format(result) + '\n');
   const bin = path.join(path.dirname(__dirname), 'bin', 'zdrift');
+  // Some hosts materialize the plugin cache without the execute bit; always
+  // show an invocation that works.
+  let run = bin;
+  try {
+    fs.accessSync(bin, fs.constants.X_OK);
+  } catch {
+    run = `node ${bin}`;
+  }
   process.stderr.write(
-    `\nFix the failures, run ${bin} check --block, then stop again.\n` +
+    `\nFix the failures, run ${run} check --block, then stop again.\n` +
       (attestPath ? `Attestation: ${attestPath}\n` : '') +
-      `Run ${bin} explain for details.\n`
+      `Run ${run} explain for details.\n`
   );
   return flags.block ? 2 : 0;
 }
