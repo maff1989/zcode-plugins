@@ -1,0 +1,12 @@
+{
+  "verify": "make verify",
+  "fast": "make check",
+  "base": "origin/main",
+  "allowed_paths": [],
+  "forbidden_paths": [".github/workflows/**", "CODEOWNERS"],
+  "ports": [],
+  "artifacts": ["__pycache__", ".pytest_cache", "*.log", "*.pid"],
+  "report": "drift-report.json",
+  "timeout_seconds": 300,
+  "verify_at_stop": false
+}
