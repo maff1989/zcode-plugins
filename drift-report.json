@@ -1,0 +1,68 @@
+{
+  "session": "sess_0754a231-7ea3-46c3-9802-64c358321323",
+  "head": "4bd261eccb4b061335aa2ff3ee9393c820047b07",
+  "base": "origin/main",
+  "verify": {
+    "cmd": "make check",
+    "exit": null,
+    "duration_ms": null
+  },
+  "files": [
+    "REPO.md",
+    "docs/CONTEXT_MAP.md",
+    "docs/UBIQUITOUS_LANGUAGE.md",
+    "marketplace.json",
+    "scripts/check_manifests.py",
+    ".zcode/drift/orders/ZSTATE-1.json",
+    ".zcode/drift/orders/ZSTATE-2.json",
+    ".zcode/drift/orders/ZSTATE-3.json",
+    ".zcode/drift/orders/ZSTATE-4.json",
+    ".zcode/drift/wave.json",
+    "tests/test_check_manifests.py",
+    "zstate/.zcode-plugin/plugin.json",
+    "zstate/README.md",
+    "zstate/REPO.md",
+    "zstate/bin/zstate",
+    "zstate/docs/DESIGN.md",
+    "zstate/docs/SPIKE.md",
+    "zstate/hooks/hooks.json",
+    "zstate/lib/ci.js",
+    "zstate/lib/instruct.js",
+    "zstate/lib/manifest.js",
+    "zstate/lib/procmini.js",
+    "zstate/lib/vcs.js",
+    "zstate/skills/state-check/SKILL.md",
+    "zstate/test/ci.test.js",
+    "zstate/test/hook.test.js",
+    "zstate/test/instruct.test.js",
+    "zstate/test/manifest.test.js",
+    "zstate/test/procmini.test.js",
+    "zstate/test/vcs.test.js"
+  ],
+  "processes": [],
+  "open_items": [
+    "Build session report: zstate v0.1.0 implemented directly by parent subagents (user instruction 2026-12-12) after the wave was parked; run make verify in the next armed session to back the verify claim in that session ledger, then rewrite this report for that session."
+  ],
+  "subagents": [],
+  "orders": [
+    {
+      "id": "ZSTATE-1",
+      "status": "open",
+      "reason": ""
+    },
+    {
+      "id": "ZSTATE-2",
+      "status": "done"
+    },
+    {
+      "id": "ZSTATE-3",
+      "status": "open",
+      "reason": ""
+    },
+    {
+      "id": "ZSTATE-4",
+      "status": "open",
+      "reason": ""
+    }
+  ]
+}

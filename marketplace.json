@@ -16,6 +16,14 @@
       "description": "Catch execution drift at the ZCode Stop boundary: verify, processes, scope, report.",
       "displayName": "zdrift",
       "category": "developer-tools"
+    },
+    {
+      "name": "zstate",
+      "source": "./zstate",
+      "version": "0.1.0",
+      "description": "Hydrate live state into the ZCode context: VCS, CI, services, and instruction drift, injected at session start and before mutations.",
+      "displayName": "zstate",
+      "category": "developer-tools"
     }
   ]
 }

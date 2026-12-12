@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+'use strict';
+
+// zstate: hydrate live state into the ZCode session context.
+//
+//   zstate hook SessionStart   stdin: hook payload (JSON) -> one wrapped JSON
+//                              object on stdout carrying the manifest text.
+//   zstate hook PreToolUse     stdin: hook payload (JSON) -> wrapped JSON with
+//                              a short slice, or no output at all when the
+//                              command matches nothing and nothing drifted.
+//   zstate show [class]        detailed gather for vcs | ci | service |
+//                              instruct (default all), plain text.
+//
+// Hook contract: exactly one JSON object on stdout, only the keys the host
+// validates. Injection-only: never deny, never block, never exit non-zero.
+// Degradation is silence: an unavailable source is omitted, never fabricated.
+// On any error a hook writes nothing to stdout and exits 0.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const procmini = require('../lib/procmini');
+const vcs = require('../lib/vcs');
+const ci = require('../lib/ci');
+const instruct = require('../lib/instruct');
+const manifest = require('../lib/manifest');
+
+const USAGE = `zstate <command>
+
+commands:
+  hook <event>    handle a ZCode hook event (JSON payload on stdin);
+                  events: SessionStart, PreToolUse
+  show [class]    detailed gather as plain text;
+                  classes: vcs, ci, service, instruct (default: all)
+`;
+
+// ---- environment resolution (each piece may be absent; degrade quietly) ----
+
+function dataDir() {
+  return process.env.ZCODE_PLUGIN_DATA || path.join(os.homedir(), '.zcode', 'state');
+}
+
+function projectCwd(payload) {
+  return (payload && payload.cwd) || process.env.ZCODE_PROJECT_DIR || process.cwd();
+}
+
+function sessionId(payload) {
+  return (
+    (payload && (payload.session_id || payload.sessionId)) ||
+    process.env.ZCODE_SESSION_ID ||
+    null
+  );
+}
+
+function readStdin() {
+  try {
+    if (process.stdin.isTTY) return '';
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function parsePayload(raw) {
+  try {
+    return JSON.parse(raw) || {};
+  } catch {
+    return {};
+  }
+}
+
+// ---- hook handling ----
+
+function hookSessionStart(payload) {
+  const text = manifest.buildManifest({
+    cwd: projectCwd(payload),
+    sessionId: sessionId(payload),
+    dataDir: dataDir(),
+  });
+  process.stdout.write(
+    `${JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text },
+    })}\n`,
+  );
+}
+
+function hookPreToolUse(payload) {
+  const command =
+    (payload && payload.tool_input && payload.tool_input.command) ??
+    (payload && payload.toolInput && payload.toolInput.command);
+  const slice = manifest.buildPreToolSlice({
+    cwd: projectCwd(payload),
+    sessionId: sessionId(payload),
+    dataDir: dataDir(),
+    command,
+  });
+  if (slice) {
+    process.stdout.write(
+      `${JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: slice },
+      })}\n`,
+    );
+  }
+}
+
+// Never exits non-zero; on any failure writes nothing to stdout. The exit
+// code is set, not forced: the process ends on its own so pending stdout
+// writes to a pipe always flush before exit.
+function runHook(event) {
+  try {
+    if (event === 'SessionStart') {
+      hookSessionStart(parsePayload(readStdin()));
+    } else if (event === 'PreToolUse') {
+      hookPreToolUse(parsePayload(readStdin()));
+    }
+  } catch {
+    // Degradation is silence: no stdout, exit 0.
+  }
+  process.exitCode = 0;
+}
+
+// ---- show ----
+
+const SHOW_CLASSES = ['vcs', 'ci', 'service', 'instruct'];
+
+function section(title, lines) {
+  const body = lines.length ? lines.join('\n') : '(unavailable)';
+  return `== ${title} ==\n${body}`;
+}
+
+function showClass(name, cwd, dir, session) {
+  const out = [];
+  if (name === 'vcs' || name === 'ci') {
+    const g = vcs.gatherVcs(cwd);
+    if (name === 'vcs') {
+      if (!g) return ['vcs: (unavailable: not a git repository)'];
+      out.push(`branch: ${g.branch}`);
+      out.push(`upstream: ${g.upstream || '(none)'}`);
+      if (g.upstream && g.ahead != null) out.push(`ahead: ${g.ahead}  behind: ${g.behind}`);
+      out.push(`repo: ${g.repoSlug || '(no origin remote)'}`);
+      if (g.prs) {
+        for (const p of g.prs) out.push(`pr #${p.number} ${p.state} ${p.title} (head: ${p.headRefName})`);
+        if (!g.prs.length) out.push('prs: (none)');
+      } else {
+        out.push('prs: (unavailable: gh missing, unauthenticated, or failed)');
+      }
+      return out;
+    }
+    // ci
+    if (!g) return ['ci: (unavailable: not a git repository)'];
+    const c = ci.gatherCi(cwd, g.prs);
+    if (!c) return ['ci: (unavailable: no relevant PR or gh failed)'];
+    return [c.summary, c.detail];
+  }
+  if (name === 'service') {
+    const root = vcs.gitRoot(cwd) || cwd;
+    const s = procmini.scan({ worktree: root });
+    const total = s.processes.length + s.listeners.length;
+    if (!total) return ['service: (none from this worktree)'];
+    out.push(`total: ${total} process(es)/listener(s) from this worktree`);
+    for (const l of s.listeners) out.push(`listener pid ${l.pid} ${l.command} (port ${l.port})`);
+    for (const p of s.processes) out.push(`process pid ${p.pid} ${p.command}\n  cwd: ${p.cwd}`);
+    return out;
+  }
+  if (name === 'instruct') {
+    const snap = instruct.snapshotInstruct(cwd);
+    const keys = Object.keys(snap);
+    if (!keys.length) return ['instruct: (no AGENTS.md or SKILL.md files found)'];
+    const baseline = session ? instruct.load(dir, session) : null;
+    if (baseline) {
+      const changed = instruct.changedFiles(baseline, snap);
+      out.push(
+        changed.length
+          ? `drift since session start: ${changed.join(', ')}`
+          : 'unchanged since session start',
+      );
+    } else {
+      out.push('baseline: (none stored for this session)');
+    }
+    for (const k of keys) out.push(`${k}  ${snap[k]}`);
+    return out;
+  }
+  return [`(unknown class: ${name})`];
+}
+
+function runShow(arg) {
+  const cls = arg || 'all';
+  if (!SHOW_CLASSES.includes(cls) && cls !== 'all') {
+    process.stderr.write(`zstate: unknown class '${cls}' (expected: ${SHOW_CLASSES.join(', ')}, all)\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const payload = {};
+  const cwd = projectCwd(payload);
+  const dir = dataDir();
+  const session = process.env.ZCODE_SESSION_ID || null;
+  const names = cls === 'all' ? SHOW_CLASSES : [cls];
+  const blocks = [];
+  for (const name of names) {
+    try {
+      blocks.push(section(name, showClass(name, cwd, dir, session)));
+    } catch {
+      blocks.push(section(name, []));
+    }
+  }
+  process.stdout.write(`${blocks.join('\n\n')}\n`);
+  process.exitCode = 0;
+}
+
+// ---- entry ----
+
+function main(argv) {
+  const [command, event] = argv;
+
+  if (command === 'hook' && (event === 'SessionStart' || event === 'PreToolUse')) {
+    runHook(event);
+    return;
+  }
+  if (command === 'show') {
+    runShow(event);
+    return;
+  }
+
+  process.stdout.write(USAGE);
+  process.exitCode = command === undefined || command === '--help' || command === '-h' ? 0 : 1;
+}
+
+main(process.argv.slice(2));

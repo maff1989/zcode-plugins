@@ -1,0 +1,10 @@
+{
+  "id": "ZSTATE-4",
+  "intent": "Finish zstate v0.1: README (install, what is hydrated, limitations incl. parent-only PreToolUse), docs/DESIGN.md carrying the spike-discovered contracts, the marketplace.json entry (version matching the manifest), and generalize scripts/check_manifests.py to validate every marketplace entry, not just linear-workflow. make verify green.",
+  "dispatch": "subagent",
+  "base": "origin/main",
+  "done_when": [
+    { "type": "files", "expect": ["zstate/README.md", "zstate/docs/DESIGN.md", "marketplace.json", "scripts/check_manifests.py"], "mode": "all" },
+    { "type": "command", "cmd": "make verify" }
+  ]
+}

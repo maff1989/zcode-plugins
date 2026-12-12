@@ -1,0 +1,10 @@
+{
+  "id": "ZSTATE-1",
+  "intent": "Discover the SessionStart additionalContext contract and the PreToolUse injection/deny contract by live spike, not assumption. Use the plugin route (temporary debug plugin through the local maff1989-plugins marketplace); workspace .zcode/config.json hooks do not fire in headless mode (proven). Capture the exact stdin shapes, the accepted output keys for each event, and how injected context reaches the model. Document in zstate/docs/SPIKE.md.",
+  "dispatch": "subagent",
+  "base": "origin/main",
+  "done_when": [
+    { "type": "files", "expect": ["zstate/docs/SPIKE.md"] },
+    { "type": "report", "require": "subagent_verified" }
+  ]
+}
