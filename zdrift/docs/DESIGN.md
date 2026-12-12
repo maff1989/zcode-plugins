@@ -115,6 +115,12 @@ what the hook returns. zdrift keeps its own `block_count` in `attest.json`
 and, once the budget is spent, writes `status: "unresolved"` and exits 0 so
 the record explains why the stop went through.
 
+All hooks spawn `/usr/bin/env node ${ZCODE_PLUGIN_ROOT}/bin/zdrift` rather
+than executing the binary directly: a host may materialize the plugin cache
+without the execute bit (observed in the field on Linux), and the
+interpreter invocation is mode-independent. The block message mirrors this,
+prefixing `node` when the binary lacks the execute bit.
+
 SessionStart and PostToolUse hooks exit 0 with no output.
 
 ## Subagent behavior (tested)

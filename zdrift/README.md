@@ -121,9 +121,11 @@ zdrift explain                  detailed failure reasons from the last attestati
 
 `ZDRIFT_HOME` overrides the state directory (default `~/.zcode/drift`);
 `ZDRIFT_SESSION_ID` or `ZCODE_SESSION_ID` selects the session; without one,
-zdrift uses the most recent session in the same repository. When `zdrift` is
-not on PATH, the Stop hook's block message shows the absolute command from
-the plugin cache.
+zdrift uses the most recent session in the same repository. The hooks invoke
+the binary through `node`, so a plugin cache materialized without the
+execute bit still works; when `zdrift` is not on PATH, the Stop hook's block
+message shows the absolute command from the plugin cache (prefixed with
+`node` when the execute bit is missing).
 
 ## Report
 
