@@ -7,12 +7,15 @@ a shared meaning is a bug.
 | --- | --- | --- |
 | Card | The Linear issue that owns one unit of work. | Its done-when is the only legitimate source of `Done`. |
 | Board truth | The property that every green card is backed by evidence on the remote. | A green card is a claim; the remote is the evidence. |
+| Delivery | A card's work reaching a source branch through a merged pull request. | A worktree, a signed commit, and a green verify are preparation, not delivery. |
+| Steward | The user who owns the board and merges pull requests. | Only the Steward can order a source-branch bypass or a remote-branch deletion. |
 | Event | An externally visible change: push, PR open or merge, release, publish, deploy. | One comment per event, not per file edit. |
 | Event comment | The card comment that records an event: branch or PR or tag, what changed, what was verified, what remains open. | Written before the turn that produced the event ends. |
 | Done-when | The observation that closes a card. | An action is not a done-when; an observation is. |
 | Status move | A change of card state supported by evidence. | Only names the team actually has. |
 | Follow-up card | A new card for work outside the current card's scope or for a gap no card owns. | Classified and placed in its owning project, not by convenience. |
 | Wave boundary | The point where the last known PR merges, before a handoff, or before a turn ends with no work in flight. | Triggers a reconciliation sweep. |
+| Wave-close cleanup | The pass that prunes the wave's worktrees and local item branches after the last PR lands, then reconciles card links and work orders. | Remote per-card branches stay at their rebased tips while they carry review evidence. |
 | Reconciliation sweep | The pass that re-reads open cards, touched cards, repository claims, branches, and worktrees, then records what it found. | The sweep is not a status report; it makes the report true. |
 | Parked work | Work that is not an event yet: an unpushed branch, a held PR, a release waiting on a publisher, or a decision waiting on the user. | Gets a resume block on the card. |
 | Resume block | The comment carrying branch, head SHA, worktree path, what is verified, the next observation, the blocker, and the date. | Makes the card the source of the handoff. |

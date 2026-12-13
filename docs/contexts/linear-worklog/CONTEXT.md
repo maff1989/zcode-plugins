@@ -16,6 +16,9 @@ merged work that was never closed.
 ## Invariants
 
 - The board is a record of what is true now; a green card is a claim and the remote is the evidence.
+- Every Linear card ships through a pull request; a worktree, a signed commit, and a green verify are not delivery. No local merge into a source branch without an explicit Steward instruction for that card.
+- The Linear GitHub integration closes a card when any of its PRs merges; a multi-PR card is reopened after each intermediate merge and closed only on the final PR.
+- Local branches and worktrees are cleaned in the pass that closes or supersedes the card; remote per-card branches stay at their rebased tips while they carry review evidence.
 - One comment per externally visible event, written before the turn ends.
 - `Done` requires the card's own observation on the remote, not "code written".
 - A write is read back; a success response is not proof.

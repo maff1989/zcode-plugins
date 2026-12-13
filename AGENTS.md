@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last verified: 2026-12-07
+Last verified: 2026-12-12
 
 This repository is a ZCode plugin marketplace. It ships two plugins: `linear-workflow` (the Linear
 MCP server, the `linear-worklog` skill, the `qa` skill, and three slash commands) and `zdrift`
@@ -21,7 +21,8 @@ Run `make verify` before finishing a change. Tests use `uv`, which downloads pyt
 
 ## Release process
 
-1. Bump the bundled skill's `version` in `linear-workflow/skills/linear-worklog/SKILL.md`.
+1. Bump the bundled skill's `metadata.version` in
+   `linear-workflow/skills/linear-worklog/SKILL.md`.
 2. Bump the plugin `version` in `linear-workflow/.zcode-plugin/plugin.json` and `marketplace.json`;
    the two must match.
 3. Commit on a feature branch, push, open a PR, and squash-merge it.
