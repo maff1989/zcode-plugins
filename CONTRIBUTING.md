@@ -19,7 +19,8 @@ will get.
 
 ## Release
 
-1. Bump the bundled skill's `version` in `linear-workflow/skills/linear-worklog/SKILL.md`.
+1. Bump the bundled skill's `metadata.version` in
+   `linear-workflow/skills/linear-worklog/SKILL.md`.
 2. Bump the plugin `version` in `linear-workflow/.zcode-plugin/plugin.json` and `marketplace.json`;
    they must match.
 3. Commit on a feature branch, push, open a PR, and squash-merge it.
