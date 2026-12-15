@@ -4,7 +4,7 @@ description: "Use whenever work touches a Linear issue, project, or initiative, 
 license: MIT
 compatibility: "Requires git, Python 3.10+, GitHub CLI (gh), npm, and the Linear MCP tools. The evidence script is read-only; all Linear writes go through the MCP."
 metadata:
-  version: 1.9.0
+  version: 1.9.1
   tags: [linear, worklog, delivery, accountability, mcp]
   related_skills: [qa]
 ---
