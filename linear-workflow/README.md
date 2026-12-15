@@ -5,11 +5,11 @@ Linear-based project work.
 
 ## Contents
 
-- `.mcp.json` — one `linear` HTTP MCP server at `https://mcp.linear.app/mcp`, read-write OAuth.
-- `skills/linear-worklog` — worklog and board-truth procedure, including one-pass board reads, its
+- `.mcp.json`: one `linear` HTTP MCP server at `https://mcp.linear.app/mcp`, read-write OAuth.
+- `skills/linear-worklog`: worklog and board-truth procedure, including one-pass board reads, its
   `references/`, and the read-only `scripts/collect-evidence.py` collector.
-- `skills/qa` — conversational bug filing, Linear first with a GitHub fallback.
-- `commands/` — `/linear-review`, `/linear-capture`, and `/linear-qa`.
+- `skills/qa`: conversational bug filing, Linear first with a GitHub fallback.
+- `commands/`: `/linear-review`, `/linear-capture`, and `/linear-qa`.
 
 ## Requirements
 
@@ -18,10 +18,10 @@ collector is read-only; all Linear writes go through the MCP tools.
 
 ## Slash commands
 
-- `/linear-review <project>` — read-only review and implementation strategy for a project or
+- `/linear-review <project>`: read-only review and implementation strategy for a project or
   initiative, using the worklog skill without its write path.
-- `/linear-capture <findings>` — capture unfiled work as Linear cards.
-- `/linear-qa [description]` — conversational QA, filed to Linear with a GitHub fallback.
+- `/linear-capture <findings>`: capture unfiled work as Linear cards.
+- `/linear-qa [description]`: conversational QA, filed to Linear with a GitHub fallback.
 
 ## Install
 
@@ -30,13 +30,18 @@ collector is read-only; all Linear writes go through the MCP tools.
 2. **Personal → maff1989-plugins → Linear Workflow → Install**.
 3. **Settings → MCP → `linear` → Open authorization**, then approve read-write access for the
    Linear workspace in the browser.
-4. Start a new session. The Linear tools appear in the tool list under the plugin namespace; the
+4. Start a new session. With Tool search Local enabled, the Linear tools appear as deferred names
+   and load on demand; without it, they appear in the tool list under the plugin namespace. The
    skills refer to tool basenames such as `get_project`, `list_issues`, and `save_issue`, and the
    three slash commands appear in the `/` menu.
 
 The bundled skills only take precedence when same-named user-scope skills are disabled. If your
 ZCode install already provides those copies, turn them off in **Settings → Skills** so the
 plugin's adapted versions load. The user-scope copies are left untouched.
+
+## Tool surface
+
+ZCode's `.mcp.json` and plugin manifest server schema have no per-server tool allowlist or denylist field, so this plugin does not ship one. Tool search Local in ZCode is the supported way to defer the Linear tool schemas so the first model request carries no Linear schema bytes, with tools loaded on demand.
 
 ## Authentication
 

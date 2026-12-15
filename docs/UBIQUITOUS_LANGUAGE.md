@@ -15,7 +15,7 @@ a shared meaning is a bug.
 | Status move | A change of card state supported by evidence. | Only names the team actually has. |
 | Follow-up card | A new card for work outside the current card's scope or for a gap no card owns. | Classified and placed in its owning project, not by convenience. |
 | Wave boundary | The point where the last known PR merges, before a handoff, or before a turn ends with no work in flight. | Triggers a reconciliation sweep. |
-| Wave-close cleanup | The pass that prunes the wave's worktrees and local item branches after the last PR lands, then reconciles card links and work orders. | Remote per-card branches stay at their rebased tips while they carry review evidence. |
+| Wave-close cleanup | The pass that prunes the wave's worktrees and local item branches after the last PR lands, then reconciles card links and work orders. | Remote branches for standalone cards stay at their rebased tips while they carry review evidence; the feature branch is deleted only after its PR lands and the Steward rules it. |
 | Reconciliation sweep | The pass that re-reads open cards, touched cards, repository claims, branches, and worktrees, then records what it found. | The sweep is not a status report; it makes the report true. |
 | Parked work | Work that is not an event yet: an unpushed branch, a held PR, a release waiting on a publisher, or a decision waiting on the user. | Gets a resume block on the card. |
 | Resume block | The comment carrying branch, head SHA, worktree path, what is verified, the next observation, the blocker, and the date. | Makes the card the source of the handoff. |
