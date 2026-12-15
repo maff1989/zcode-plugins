@@ -41,7 +41,10 @@ plugin's adapted versions load. The user-scope copies are left untouched.
 
 ## Tool surface
 
-ZCode's `.mcp.json` and plugin manifest server schema have no per-server tool allowlist or denylist field, so this plugin does not ship one. Tool search Local in ZCode is the supported way to defer the Linear tool schemas so the first model request carries no Linear schema bytes, with tools loaded on demand.
+ZCode's `.mcp.json` and plugin manifest server schema have no per-server tool allowlist or denylist
+field, so this plugin does not ship one. Tool search Local in ZCode is the supported way to defer
+the Linear tool schemas so the first model request carries no Linear schema bytes, with tools
+loaded on demand.
 
 ## Authentication
 

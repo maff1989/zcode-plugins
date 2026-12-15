@@ -54,22 +54,12 @@ Every Linear card ships through a pull request. A worktree, a signed commit, and
 
 ## Delegation
 
-When implementation is delegated to subagents, each subagent writes its own Linear record for its assigned card: the event comment, the status move its evidence supports, and links. It writes before ending the turn in which the event happened, then reports what it wrote and any gap it found. The parent agent verifies every write before the turn ends.
+When implementation is delegated to subagents, each subagent writes its assigned card's event comment and the status move its evidence supports before its turn ends. The parent verifies every write and remains accountable for the board. Follow-ups cross card and project scope, so a subagent reports the gap and the parent coordinates the card.
 
-Why: the subagent holds the evidence at the moment it exists, so the comment carries the exact SHAs, run URLs, and error strings instead of a relayed summary. Parallel writers are safe when the cards are disjoint and every write is read back: the board stays a single record because no claim stands unverified, not because only one process may write. Follow-ups cross card and project scope, so the subagent reports the gap and the parent coordinates the card.
+- Assign disjoint cards. A subagent writes only its assigned card and does not file follow-up cards, comment on, or move any other card.
+- The parent opens the feature PR and moves each carried card to `In Review`. A subagent reports its branch and head SHA, not a PR URL, and does not push, open a PR, merge, or rebase.
 
-Handoff requirements:
-
-- Give each subagent its card identifier, branch name, done-when, current status, and the user's rulings that constrain the work.
-- Assign disjoint cards. A subagent writes only its assigned card (comments, links, and the status move its evidence supports). It does not file follow-up cards, comment on, or move any other card; it reports the gap to the parent.
-- Tell it to run the idempotency check first, write the event comment before its turn ends, and move only a status that exists and that its evidence supports.
-- Hand over the write mechanics from `references/linear-write-mechanics.md`, and state the public-safety rule for any `Public roadmap` card in scope.
-- The parent opens the feature PR and moves each carried card to `In Review`. A subagent reports its branch and head SHA, not a PR URL; it does not push, open a PR, merge, or rebase.
-- Require the report to carry branch, base, head SHA, commits, files changed, verification commands and results, evidence (txids, run URLs, error strings), open items, any gap that needs a follow-up card with the evidence for it, and every Linear write made: comment ID or URL, status before → after, links added.
-
-On report, the parent reads back every write: `list_comments` for the comment, `get_issue` for status and attachments, `get_project` after a project update. Check the comment against the evidence, the status against the Status Rules, the content against public safety, and the card for duplicates. Check that nothing landed outside the assigned card: no follow-up card, no comment on another card. Correct or reconcile whatever does not hold in the same pass, and file any follow-up card the reported gap requires. A subagent's summary is not evidence that its write is accurate; the read-back is. The parent remains accountable for the board.
-
-The reference [`references/board-operations.md`](references/board-operations.md) carries these handoff and read-back checks alongside concurrent-writer, subissue, follow-up, and publication-label rules. Read it before dispatching subagents.
+Read [`references/board-operations.md`](references/board-operations.md) for the full handoff requirements and parent read-back before dispatching subagents.
 
 ## Concurrent Sessions and Other Writers
 
