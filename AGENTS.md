@@ -1,12 +1,14 @@
 # AGENTS.md
 
-Last verified: 2026-12-12
+Last verified: 2026-12-14
 
-This repository is a ZCode plugin marketplace. It ships two plugins: `linear-workflow` (the Linear
-MCP server, the `linear-worklog` skill, the `qa` skill, and three slash commands) and `zdrift`
+This repository is a ZCode plugin marketplace. It ships three plugins: `linear-workflow` (the
+Linear MCP server, the `linear-worklog` skill, the `qa` skill, and three slash commands), `zdrift`
 (Stop-boundary drift checks over waves of work orders: hooks, a Node CLI, and the `drift-check`
-skill). The `linear-worklog` skill is prose; its only executable code is the read-only evidence
-collector at `linear-workflow/skills/linear-worklog/scripts/collect-evidence.py`. zdrift is Node
+skill), and `zstate` (hydrates live state into the session context at start and before mutations:
+VCS, CI, services, and instruction drift). The `linear-worklog` skill is prose; its only
+executable code is the read-only evidence collector at
+`linear-workflow/skills/linear-worklog/scripts/collect-evidence.py`. zdrift and zstate are Node
 built-ins only.
 
 ## Commands
@@ -16,6 +18,7 @@ built-ins only.
 - Test only: `make test`.
 - Manifest check only: `make check`.
 - zdrift tests: `cd zdrift && node --test` (Node 22+; not yet wired into the Makefile).
+- zstate tests: `cd zstate && node --test` (not yet wired into the Makefile).
 
 Run `make verify` before finishing a change. Tests use `uv`, which downloads pytest on first run.
 
@@ -40,7 +43,7 @@ There is no CHANGELOG file. The release commit body is the changelog entry.
 - `linear-worklog` is a standing rule: the card records an event before the turn that produced it
   ends.
 - The worklog skill's cleanup rules bind this repository too: merge or supersede a PR, then delete
-  its branch in the same pass.
+  its local branch in the same pass.
 
 ## Boundaries
 
